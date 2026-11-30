@@ -1,0 +1,139 @@
+---
+title: "Early Look (11/29/26)"
+output: ioslides_presentation
+---
+
+# Dependencies, seed, loading data
+## Packages, seed
+``` {r include=TRUE, echo=TRUE, results="hide", warning=FALSE, message=FALSE}
+library(tidyverse)
+library(dplyr)
+library(ggplot2)
+set.seed(445)
+```
+### Table 2
+``` {r include=TRUE, echo=TRUE, results="hide"}
+table2 <- read.csv("T2.csv") # Table 2 chosen because it contains sufficient data.
+```
+Taken to make intermediate coding easier. Full report should be done with an aggregate of all 10 panels found on IHME. Table 1 is way too small to see anything useful early.
+
+## Viewing
+``` {r include=TRUE, echo=TRUE}
+head(table2)
+# colnames(table2)
+# colSums(is.na(table2))
+
+```
+# Cleaning
+## Renaming, variable selection
+``` {r indlue=TRUE, echo=TRUE}
+clean <- table2 %>%
+  mutate(
+    fips       = str_pad(fips, width = 5, pad = "0"),   # Drops leading zeros,
+    # which was a problem I briefly had in other research work that dealt with fips codes.
+    state_fips = str_sub(fips, 1, 2), #First two digits of a fips code are the state that county corresponds to.
+    age_name   = recode(age_name,
+                        "Age/sex-standardized" = "std",
+                        "All ages"             = "crude") # "Age_name" variable is obnoxious as is.
+  ) %>%
+  select(year_id, fips, state_fips, location_name, age_name,
+         spend_mean, spend_per_capita_mean,
+         spend_per_capita_lower, spend_per_capita_upper) # Specification done for testing based on per_capita, which could be changed depending on what we see later.
+
+```
+
+## Pivot table (Creating County-years)
+``` {r include=TRUE, echo=TRUE, results="hide"}
+# Goal is to have one row per county-year 
+wide <- clean %>%
+  pivot_wider(
+    id_cols     = c(year_id, fips, state_fips, location_name), # Indices, not being tested.
+    names_from  = age_name,  
+    values_from = c(spend_mean, spend_per_capita_mean,
+                    spend_per_capita_lower, spend_per_capita_upper),
+    values_fn = ~ mean(.x) # Deals with naming issue. Put in notes.
+  ) %>%
+  transmute(
+    year_id, fips, state_fips, location_name,
+    spend_crude = spend_mean_crude,
+    spend_std   = spend_mean_std,
+    pc_crude    = spend_per_capita_mean_crude,
+    pc_std      = spend_per_capita_mean_std,
+    pc_std_lo   = spend_per_capita_lower_std,
+    pc_std_hi   = spend_per_capita_upper_std,
+    pop = spend_crude / pc_crude
+    # Consider "pop = spend_crude / pc_crude," which would derive the population of each county. Currently gives trouble because of use of a binary operator on "non-numeric" arguments.
+  )
+
+```
+# Option A: Spending Persistence?
+
+
+``` {r include=TRUE, echo=TRUE}
+a_dat <- wide |>
+  filter(year_id %in% c(2010, 2014)) |>
+  select(fips, location_name, year_id, pc_std, pop) |>
+  pivot_wider(names_from = year_id, values_from = c(pc_std, pop))
+
+mA <- lm(pc_std_2014 ~ pc_std_2010, data = a_dat)
+```
+
+
+
+## Chart
+``` {r include=TRUE, echo=TRUE, message=FALSE}
+ggplot(a_dat, aes(pc_std_2010, pc_std_2014)) +
+  geom_point(alpha = 0.3, size = 0.8) +
+  geom_smooth(method = "lm", color = "blue") +
+  labs(title = "Age-standardized per-capita spending, 2014 vs 2010",
+       x = "2010 ($)", y = "2014 ($)") +
+  theme_bw()
+```
+
+
+# Option B: Spending by age?
+
+
+``` {r include=TRUE, echo=TRUE}
+b_dat <- filter(wide, year_id == 2014)
+mB <- lm(pc_std ~ pc_crude, data = b_dat)
+```
+
+
+
+## Chart
+``` {r include=TRUE, echo=FALSE,message=FALSE}
+ggplot(b_dat, aes(pc_crude, pc_std)) +
+  geom_point(alpha = 0.3, size = 0.8) +
+  geom_smooth(method = "lm", color = "green") +
+  labs(title = "Age-standardized VS Crude Per-Capita Spending (2014)",
+       x = "PC Crude", y = "PC Standard") +
+  theme_bw()
+```
+
+
+# Option C: National spending by year?
+
+
+``` {r include=TRUE, echo=TRUE, message=FALSE}
+nat <- wide |>
+  group_by(year_id) |>
+  summarise(spend = sum(spend_crude), pop = sum(pop), pc = spend / pop)
+nat <- mutate(nat, t = year_id - 2010)
+mC <- lm(pc ~ t, data = nat)
+```
+
+
+## Chart
+``` {r include=TRUE, echo=TRUE,message=FALSE}
+ggplot(nat, aes(year_id, pc)) +
+  geom_point() + geom_line() +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "National per-capita spending (all ages)", x = "Year", y = "$ per person") +
+  theme_bw()
+```
+
+
+
+
+
