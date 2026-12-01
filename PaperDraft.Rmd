@@ -1,0 +1,59 @@
+---
+title: "DSCI 445 Final Project - Predictors of Healthcare Expenditure"
+output: pdf_document
+author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
+---
+```{r include=FALSE}
+library(tidyverse)
+library(tidymodels)
+library(knitr)
+set.seed(445)
+```
+# Intro
+
+## Exploration, Panel Data, Economic Questions
+
+# Data Wrangling
+``` {r include=FALSE}
+table2 <- read.csv("T2.csv")
+```
+
+``` {r include=FALSE}
+clean2 <- table2 %>%
+  mutate(fips = str_pad(fips, width = 5, pad = "0"),
+         state_fips = str_sub(fips, 1, 2), #First two digits of a fips code are the state that county corresponds to.
+         age_name   = recode(age_name,
+                        "Age/sex-standardized" = "std",
+                        "All ages"             = "crude")
+  ) # Got rid of select operation to add predictors
+
+# County-Years:
+wide <- clean2 %>%
+  pivot_wider(
+    id_cols     = c(year_id, fips, state_fips, location_name), # Indices, not being tested.
+    names_from  = age_name,  
+    values_from = c(spend_mean, spend_per_capita_mean,
+                    spend_per_capita_lower, spend_per_capita_upper),
+    values_fn = ~ mean(.x) # Deals with naming issue. Put in notes.
+  ) %>%
+  transmute(
+    year_id, fips, state_fips, location_name,
+    spend_crude = spend_mean_crude,
+    spend_std   = spend_mean_std,
+    pc_crude    = spend_per_capita_mean_crude,
+    pc_std      = spend_per_capita_mean_std,
+    pc_std_lo   = spend_per_capita_lower_std,
+    pc_std_hi   = spend_per_capita_upper_std,
+    pop = spend_crude / pc_crude
+  )
+head(wide)
+```
+
+## Constructing County-Years in the Data
+
+## Lags and Other Independent Variables
+
+# Models
+``` {r include=TRUE}
+
+```
