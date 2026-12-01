@@ -1,0 +1,12 @@
+---
+title: "DCSI445_finalproject_Introduction"
+author: "Emmy Krastev"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+## Introduction
+
+This is my first attempt at uploading to the shared github. This document will serve as a place for me to write and edit the introduction before adding to the shared rmd. 
+
+
