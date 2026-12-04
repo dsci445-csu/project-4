@@ -33,7 +33,11 @@ table(combined$year_id, combined$payer)
 
 # Medicaid only, "Age/sex-standardized" only
 med <- bind_rows(t8, t9, t10) %>%
-  filter(age_name == "Age/sex-standardized") %>%
+  filter(age_name == "Age/sex-standardized",
+         payer == "mdcd",
+         toc == "AM",
+         acause == "_enteric_all",
+         sex_name == "Both") %>%
   select(year_id, location_name, fips,
          spend_pc = spend_per_capita_mean,
          spend_bene = spend_per_bene_mean,
@@ -43,7 +47,11 @@ med <- bind_rows(t8, t9, t10) %>%
 
 # All-payers, "Age/sex-standardized" only
 allp <- t5 %>%
-  filter(age_name == "Age/sex-standardized") %>%
+  filter(age_name == "Age/sex-standardized",
+         payer == "All payers",
+         toc == "All toc",
+         acause == "all",
+         sex_name == "Both") %>%
   select(year_id, location_name, fips,
          allpayer_pc = spend_per_capita_mean)
 
@@ -76,5 +84,47 @@ model_df <- y %>%
   inner_join(med_lags,  by = c("location_name", "fips")) %>%
   inner_join(allp_lags, by = c("location_name", "fips"))
 
-dim(model_df)
-colSums(is.na(model_df))
+model_df <- model_df %>% filter(location_name != "United States")
+# nrow(model_df)   # should be 51 (50 states + DC)
+
+# Description of model_df:
+# - 51 observations of 51 predictors!
+#   - Problematic for MLR, which will return NA.
+#   - Run MLR on a subset of predictors, explain in the paper why this happens
+# - y is "spend_pc" in 2018
+# - VARIABLES:
+#   - "spend_pc": spending per capita (spend / state population)
+#   - "spend_bene": spending divided by # of beneficiaries, which is medicaid recipients here
+#   - "spend_vol": spending per "unit of volume," can be thought of as
+#     average price/cost per service, where services are like treatment, admission, etc.
+#   - "vol_pc": volume per capita. Volume of services per person in the population.
+#   - "vol_bene": Volume of services per beneficiary.
+# - IMPLICATIONS:
+#   - highly-colinear predictors: (i.e. spending = price * volume, per capita and per beneficiary are mostly the same)
+#   Doesn't matter for Ridge, LASSO will just pick something arbitrarily.
+#   - Only medicaid columns have price/volume breakdown.
+
+library(readr)
+write_csv(model_df, "/Users/smotes/Documents/DSCI 445/Project/project-4/model_df.csv")
+
+# dim(model_df)
+# colSums(is.na(model_df))
+
+
+# Approach that addresses lists as data being created by duplicate rows for
+# Separate types of care, payers, etc.
+# This approach selects only one subset, and uses forms of payment as predictors.
+
+# #med <- bind_rows(df2, df3, df4) %>%
+# filter(age_name == "Age/sex-standardized",
+#        payer == "mdcd",
+#        toc == "AM",
+#        acause == "_enteric_all",
+#        sex_name == "Both")
+# 
+# allp <- df1 %>%
+#   filter(age_name == "Age/sex-standardized",
+#          payer == "All payers",
+#          toc == "All toc",
+#          acause == "all",
+#          sex_name == "Both")
