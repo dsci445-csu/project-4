@@ -7,60 +7,260 @@ author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
 library(tidyverse)
 library(tidymodels)
 library(knitr)
+library(glmnet)
+library(leaps)
+library(rpart)
 set.seed(445)
 ```
 # Intro
 
 ## Exploration, Panel Data, Economic Questions
-There has been a long held debate between health economists on whether the demand of health care or the supply of it is the primary driver of increases in health care expenditure. Traditionally, economists believed that as countries became richer and GDP per capita increased, countries health care expenditures would grow proportionally, however we have observed that health care spending has increased more rapidly than GDP per capita or income can account for, even when adjusting for inflation. This finding suggests that there are other drivers that are raising costs. Many policy makers in this field have pointed to increases in utilization of health care services and demand side pressures, however a 2011 paper by Erixson and Marel "What is Driving the Rise in Health care Expenditures" argues that it is actually supply side factors which drive costs. They demonstrate, using data collected from 18 countries in the EU from the last 50 years, that the organization of healthcare as a service is the primary reason for large cost increases in this sector. This refutes the common claim that advancements technology and pharmaceuticals have contributed significantly to rising costs by showing that the proportion of spending on these factors had stay constant if not decreased over the last 50 years. They claim that health care is a stagnant sector, meaning that advancements in technology do not increase productivity as defined by economist Baumol. This occurs because health care is a labor intensive industry which requires highly skilled workers that technology cannot replace. Another contributing factor is that the time it takes for a patient to be treated and recover cannot necessarily be sped up by technological advancements. This drives labor productivity down, but wages must stay consistent with other, more productive industries to appeal to highly skilled laborers. They believe that this is the main driver of increases in health care costs. This theory is further validated by a paper written by Gaffney in 2024, "Demand and Supply Drivers of Medicare and Non-Medicare Health Spending", which comes to a similar conclusion when analyzing U.S. states from 1991 to 2019. This study drew a strong connection between health care supply and how much service is produced in a region, increasing costs. They demonstrate that demand may only determine the distribution of services, meaning that policy which suppresses demand for one group increases demand for another. 
-While research gives compelling evidence of supply side pressure's role in driving healthcare costs, demand side pressures cannot be ignored. "Health Economics" by Bhattacharya, Hyde, and Tu discusses the role of demand in health care and its connections to costs. They demonstrate, through the use of multiple large scale U.S studies, that the demand curve for health care services is downward sloping and elastic. This implies that as the price of the service increases, the utilization decreases at a greater rate. Therefore, the ability to pay for health care a is one of the most significant factors for demand side pressures. However, programs like medicaid or medicare circumvent this by reducing the cost of health care at the point-of-service. This leads to greater utilization of health care services, even if it's not useful for improving health, driving up costs. A paper by Rakshit, Wager, Cotter, and Cox, "Health Care Costs and Affordability" adds to this idea by breaking down the U.S's national expenditure on health care and notes that the aging population of the U.S and increases in chronic health conditions have also contributed significantly to rising costs. 
+  There has been a long held debate between health economists on whether the demand of health care or the supply of it is the primary driver of increases in health care expenditure. Traditionally, economists believed that as countries became richer and GDP per capita increased, countries health care expenditures would grow proportionally, however we have observed that health care spending has increased more rapidly than GDP per capita or income can account for, even when adjusting for inflation.  
+  
+&nbsp;
+  
+  This finding suggests that there are other drivers that are raising costs. Many policy makers in this field have pointed to increases in utilization of health care services and demand side pressures, however a 2011 paper by Erixson and Marel "What is Driving the Rise in Health care Expenditures" argues that it is actually supply side factors which drive costs. They demonstrate, using data collected from 18 countries in the EU from the last 50 years, that the organization of healthcare as a service is the primary reason for large cost increases in this sector.  
+  
+&nbsp;
 
-These economic theories helped us choose appropriate estimators for predicting heath care spending. To model the effect of supply on patients, we used type of care as a proxy, as different types of care have different associated costs which contribute to overall spending. The effect of demand was modeled by insurance type and payer health (infant mortality, life expectancy, and cause). These factors are the main reasons people demand health care as served as good proxies for demand pressures.
+  This refutes the common claim that advancements in technology and pharmaceuticals have contributed significantly to rising costs by showing that the proportion of spending on these factors had stayed constant if not decreased over the last 50 years. They claim that health care is a stagnant sector, meaning that advancements in technology do not increase productivity as defined by economist Baumol.  
+  
+&nbsp;
 
-To inform out model choice, we decided to look at the relationships between the estimators and outcome. 
-#graphs
+  This occurs because health care is a labor intensive industry which requires highly skilled workers that technology cannot replace. Another contributing factor is that the time it takes for a patient to be treated and recover cannot necessarily be sped up by technological advancements. This drives labor productivity down, but wages must stay consistent with other, more productive industries to appeal to highly skilled laborers. They believe that this is the main driver of increases in health care costs.  
+  
+&nbsp;
+
+  This theory is further validated by a paper written by Gaffney in 2024, "Demand and Supply Drivers of Medicare and Non-Medicare Health Spending", which comes to a similar conclusion when analyzing U.S. states from 1991 to 2019. This study drew a strong connection between health care supply and how much service is produced in a region, increasing costs. They demonstrate that demand may only determine the distribution of services, meaning that policy which suppresses demand for one group increases demand for another.  
+  
+&nbsp;
+
+  While research gives compelling evidence of supply side pressure's role in driving healthcare costs, demand side pressures cannot be ignored. "Health Economics" by Bhattacharya, Hyde, and Tu discusses the role of demand in health care and its connections to costs. They demonstrate, through the use of multiple large scale U.S studies, that the demand curve for health care services is downward sloping and elastic.  
+  
+&nbsp;
+
+  This implies that as the price of the service increases, the utilization decreases at a greater rate. Therefore, the ability to pay for health care a is one of the most significant factors for demand side pressures. However, programs like medicaid or medicare circumvent this by reducing the cost of health care at the point-of-service. This leads to greater utilization of health care services, even if it's not useful for improving health, driving up costs.  
+  
+&nbsp;
+
+  A paper by Rakshit, Wager, Cotter, and Cox, "Health Care Costs and Affordability" adds to this idea by breaking down the U.S's national expenditure on health care and notes that the aging population of the U.S and increases in chronic health conditions have also contributed significantly to rising costs. 
+
+  These economic theories helped us choose appropriate estimators for predicting heath care spending. To model the effect of supply on patients, we used type of care as a proxy, as different types of care have different associated costs which contribute to overall spending. The effect of demand was modeled by insurance type and payer health (infant mortality, life expectancy, and cause). These factors are the main reasons people demand health care as served as good proxies for demand pressures.
+
+  To inform out model choice, we decided to look at the relationships between the estimators and outcome. 
 
 # Data Wrangling
-``` {r include=FALSE}
-table2 <- read.csv("T2.csv")
-```
 
-``` {r include=FALSE}
-clean2 <- table2 %>%
-  mutate(fips = str_pad(fips, width = 5, pad = "0"),
-         state_fips = str_sub(fips, 1, 2), #First two digits of a fips code are the state that county corresponds to.
-         age_name   = recode(age_name,
-                        "Age/sex-standardized" = "std",
-                        "All ages"             = "crude")
-  ) # Got rid of select operation to add predictors
-
-# County-Years:
-wide <- clean2 %>%
-  pivot_wider(
-    id_cols     = c(year_id, fips, state_fips, location_name), # Indices, not being tested.
-    names_from  = age_name,  
-    values_from = c(spend_mean, spend_per_capita_mean,
-                    spend_per_capita_lower, spend_per_capita_upper),
-    values_fn = ~ mean(.x) # Deals with naming issue. Put in notes.
-  ) %>%
-  transmute(
-    year_id, fips, state_fips, location_name,
-    spend_crude = spend_mean_crude,
-    spend_std   = spend_mean_std,
-    pc_crude    = spend_per_capita_mean_crude,
-    pc_std      = spend_per_capita_mean_std,
-    pc_std_lo   = spend_per_capita_lower_std,
-    pc_std_hi   = spend_per_capita_upper_std,
-    pop = spend_crude / pc_crude
-  )
-head(wide)
-```
-
-## Constructing County-Years in the Data
+PLACEHOLDER:  
+Description of model_df:  
+ - 51 observations of 51 predictors!  
+   - Problematic for MLR, which will return NA.  
+   - Run MLR on a subset of predictors, explain in the paper why this happens   
+ - y is "spend_pc" in 2018  
+ - VARIABLES:  
+   - "spend_pc": spending per capita (spend / state population)  
+   - "spend_bene": spending divided by # of beneficiaries, which is medicaid recipients here  
+   - "spend_vol": spending per "unit of volume," can be thought of as  
+     average price/cost per service, where services are like treatment, admission,   etc.
+   - "vol_pc": volume per capita. Volume of services per person in the population.  
+   - "vol_bene": Volume of services per beneficiary.  
+ - IMPLICATIONS:  
+   - highly-colinear predictors: (i.e. spending = price * volume, per capita and per beneficiary are mostly the same)  
+   Doesn't matter for Ridge, LASSO will just pick something arbitrarily.  
+   - Only medicaid columns have price/volume breakdown.  
+   
+## Constructing State-Years in the Data
 
 ## Lags and Other Independent Variables
 
+## Quirks
+
 # Models
+``` {r include=FALSE, echo=FALSE}
+df <- read.csv("model_df.csv")
+```
+
+``` {r include=FALSE}
+# Creating a helper function for cross validation:
+# For LOOCV, K = n. For 10-fold, K= 10
+# "fit_fn" is the model used.
+# Returns CV error
+cv_rmse <- function(fit_fn, K) {
+  folds <- sample(rep(1:K, length.out = n)) 
+  pred  <- numeric(n)
+  for (k in 1:K) {
+    test_rows <- which(folds == k)
+    pred[test_rows] <- fit_fn(df[-test_rows, ], df[test_rows, ])
+  }
+  sqrt(mean((df$y_spend_pc - pred)^2))
+}
+
+# Another helper function.
+# A successful model should be better at predicting the spending value in 2018 than
+# 2017's value.
+
+fit_persist <- function(train, test) test$spend_pc_2017
+```
+
+
 ``` {r include=TRUE}
+# MLR, LASSO, Ridge, Random trees/boosting, GAM?
+# Backwards stepwise subset selection?
+
+dat <- read.csv("model_df.csv")
+# Keep only the response and the 48 predictors (drop state name and fips)
+df <- dat[, !(names(dat) %in% c("location_name", "fips"))]
+n  <- nrow(df)
+# Names of all predictors:
+predictors <- setdiff(names(df), "y_spend_pc")
+```
+To get an idea of the relationship between each major variable and the outcome, we fit a simple MLR:  
+``` {r include=TRUE, echo=FALSE}
+# MLR specification.
+# Ideally use a small amount of predictors, since having n rougly equal to p is bad here
+
+# "grepl" returns a logical vector, similar to a boolean mask in python data wrangling
+recent <- predictors[grepl("_2017$", predictors)]
+# creates a string of the formula used here, being "y_spend_pc ~ recent1 + recent2, etc.
+mlr_fit <- function(train, test) {
+  predict(lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = train), newdata = test)
+}
+mlr <- lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = df)
+summary(mlr)
+```
+As you can see, corresponding with what we had anticipated, the spending per-capita value in 2017 is an incredibly strong predictor of the pc spending value in 2018!  
+Another interesting result is that all payer per capita spending in 2017 seems to be much weaker. This could be a product of the fact that most of our data concerncs medicaid recipients, and that a data wrangling decision was made to take values of "payer" only concerning medicaid.  
+
+What about Ridge Regression or LASSO, which should be much better at being applied to our situation where n is roughly equal to p?  
+Ridge regression gives us the following:  
+``` {r include=TRUE, echo=FALSE}
+# Ridge and LASSO specifications
+fit_glmnet <- function(train, test, alpha) {
+  x_tr <- as.matrix(train[, predictors])
+  x_te <- as.matrix(test[, predictors])
+  cv   <- cv.glmnet(x_tr, train$y_spend_pc, alpha = alpha, nfolds = 10)
+  as.numeric(predict(cv, x_te, s = "lambda.min"))
+}
+fit_ridge <- function(train, test) fit_glmnet(train, test, alpha = 0)
+fit_lasso <- function(train, test) fit_glmnet(train, test, alpha = 1)
+
+x_all <- as.matrix(df[, predictors])
+cv_ridge <- cv.glmnet(x_all, df$y_spend_pc, alpha = 0, nfolds = 10)
+coef(cv_ridge, s = "lambda.min")[c(1,2,3,4,5,6,7,8,9,10), ]
+```
+Notice that "spend_pc_2017" has the largest coefficient, matching with what we had found earlier in MLR!
+
+``` {r include=TRUE, echo=FALSE}
+# Backwards subset selection
+# start with every predictor, remove one at a time.
+# Each time, choose model with lowest BIC
+fit_backward <- function(train, test) {
+  bw <- suppressWarnings(
+    regsubsets(y_spend_pc ~ ., data = train, nvmax = 20,
+               method = "backward", really.big = TRUE))
+  best <- which.min(summary(bw)$bic)
+  vars <- names(coef(bw, best))[-1]
+  f <- as.formula(paste("y_spend_pc ~", paste(vars, collapse = " + ")))
+  predict(lm(f, data = train), newdata = test)
+}
+```
+
+``` {r include=TRUE,echo=FALSE}
+# Tree specification
+fit_tree <- function(train, test) {
+  tr <- rpart(y_spend_pc ~ ., data = train, method = "anova",
+              control = rpart.control(minsplit = 8, minbucket = 3, cp = 0))
+  best_cp <- tr$cptable[which.min(tr$cptable[, "xerror"]), "CP"]
+  predict(prune(tr, cp = best_cp), newdata = test)
+}
+```
+
+``` {r include=TRUE, echo=FALSE}
+# Polynomial specifications for degree 2 and 3.
+fit_poly2 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 2), data = train), newdata = test)
+}
+fit_poly3 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 3), data = train), newdata = test)
+}
+```
+
+With n as small as it is (51 observations of every state in addition to District of Columbia), we thought K-fold cross-validation might have high variance depending on randomness within the seed it is run within. To test this, we additionally tried LOOCV on every model and compared the two in the following table:  
+```{r include=TRUE, echo=FALSE}
+# Specifications for displaying resutls
+models <- list(
+  "2017 value persistence" = fit_persist,
+  "MLR (2017)"  = mlr_fit,
+  "Ridge" = fit_ridge,
+  "LASSO" = fit_lasso,
+  "Backward (BIC)" = fit_backward,
+  "Tree" = fit_tree,
+  "Poly deg 2" = fit_poly2,
+  "Poly deg 3" = fit_poly3
+)
+results <- data.frame(model = names(models), LOOCV = NA, KFold10 = NA)
+for (i in seq_along(models)) {
+  results$LOOCV[i] <- cv_rmse(models[[i]], K = n)
+  # 10-fold depends on the random split, so average over 10 different splits
+  results$KFold10[i] <- mean(replicate(10, cv_rmse(models[[i]], K = 10)))
+}
+
+results$LOOCV   <- round(results$LOOCV, 3)
+results$KFold10 <- round(results$KFold10, 3)
+results[order(results$LOOCV), ]
+```  
+It seems like both LOOCV and K-fold actually ended up being about the same except for on the regression tree model, where K-fold gives about a 10% higher cross-validation root MSE.  
+
+We might expect backwards subset selection to choose the most recent years as valubale predictors of spending per capita in 2018, given the covariance of 2018's first lag and its true value.  
+
+``` {r include=TRUE, echo=FALSE}
+# Backwards selection (results)
+bw_full <- suppressWarnings(
+  regsubsets(y_spend_pc ~ ., data = df, nvmax = 20,
+             method = "backward", really.big = TRUE))
+best_size <- which.min(summary(bw_full)$bic)
+selected  <- names(coef(bw_full, best_size))[-1]
+selected
 
 ```
+Interestingly, backwards subset selection here chose variables that seem to be a mix of years. We noticed in particular the lack of "spend_pc_2017." This might come from one of the data quirks mentioned earlier. It could be the case that this first lagged value is correlated with its own lags, which can capture the relationship contained in the 2017 value. This might cause something we hadn't anticipated!  
+This distribution can additionally be displayed as follows:  
+```{r include=TRUE, echo=FALSE}
+# Count selected variables by year
+table(factor(sub(".*_(\\d{4})$", "\\1", selected), levels = 2010:2017))
+``` 
+
+LASSO cross validation on $\lambda$:  
+``` {r include=TRUE, echo=FALSE, fig.height=4,fig.width=6}
+x_all <- as.matrix(df[, predictors])
+cv_lasso <- cv.glmnet(x_all, df$y_spend_pc, alpha = 1, nfolds = 10)
+
+coefs <- coef(cv_lasso, s = "lambda.min")
+
+plot(cv_lasso)                             
+```   
+LASSO Coefficients:  
+``` {r include=TRUE, echo=FALSE}
+coefs[coefs[, 1] != 0, , drop = FALSE] 
+```   
+Again, we find that LASSO zeros-out the one coefficient we thought would stick, being spending per-capita in 2017.  
+Now for a regression tree model, pruning for the best cp:  
+``` {r include=TRUE, echo=FALSE, fig.height=4, fig.width=6}
+tree_full <- rpart(y_spend_pc ~ ., data = df, method = "anova",
+                   control = rpart.control(minsplit = 8, minbucket = 3, cp = 0))
+best_cp  <- tree_full$cptable[which.min(tree_full$cptable[, "xerror"]), "CP"]
+tree_pruned <- prune(tree_full, cp = best_cp)
+
+plot(tree_pruned, uniform = TRUE, margin = 0.1)
+text(tree_pruned, use.n = TRUE, cex = 0.8)
+
+```    
+
+
+As we can see, the regression tree identifies the value of per-capita spending in 2017 to be the single most important predictor of the same value for 2018. Even then, the value of spending per capita is so important that even into the branches, it continues to be the most important predictor!  
+
+Overall, it looks like our ability to predict spending in a given year depends massively on model choice. (?)
+
+# References, Citations
+
+Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"
