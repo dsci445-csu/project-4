@@ -10,6 +10,8 @@ library(knitr)
 library(glmnet)
 library(leaps)
 library(rpart)
+library(sf)
+library(scales)
 set.seed(445)
 ```
 # Intro
@@ -74,6 +76,136 @@ Description of model_df:
 ## Lags and Other Independent Variables
 
 ## Quirks
+
+## Exploratory Data Analysis
+
+```{r include=FALSE }
+model_df <- read.csv("model_df.csv")
+healthcare_all_maps <- readRDS("healthcare_all_maps.rds")
+```
+  Starting the Exploratory Data Analysis,  the dimensions of the Medicaid dataset to see there are 51 observations and 51 variables for the 50 states plus Washington D.C. There are also  no missing observations in the dataset.  
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+# Response distribution and extremes
+ggplot(model_df, aes(y_spend_pc)) +
+  geom_histogram(bins = 15, fill = "red", color = "white") +
+  labs(x = "Medicaid spending per capita in 2018", y = "States")
+
+model_df %>% arrange(desc(y_spend_pc)) %>%
+  select(location_name, y_spend_pc) %>% slice(c(1:5, (n() - 4):n()))
+```
+ 
+
+  This Figure shows the distribution of 2018 Medicaid spending per capita for ambulatory care on enteric infections across the 50 states and DC. We see that the histogram has a right skew, which can impact our model because a model that minimizes squared error would be impacted by high spending states. The higher spending states include Arkansas, New Mexico, Louisiana, and Kentucky. Some of these states are in the South or Southwest, which may show some interesting patterns regionally.  
+
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+ggplot(model_df, aes(spend_pc_2017, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
+                              1.5 * sd(y_spend_pc - spend_pc_2017)),
+            vjust = -0.7, size = 3) +
+  labs(x = "2017 spending per capita", y = "2018 spending per capita")
+cor(model_df$spend_pc_2017, model_df$y_spend_pc)
+```
+
+  For this scatter plot, we are comparing the variable spending per capita between 2 different years, 2017 and 2018. Based on the low variability and the strong correlation, we see that the two years are very similar in spending per capita. This is an interesting note because we are looking at spending overtime as well.  
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
+                              1.5 * sd(y_spend_pc - spend_pc_2014)),
+            vjust = -0.7, size = 3) +
+  labs(x = "2014 spending per capita", y = "2018 spending per capita")
+cor(model_df$spend_pc_2014, model_df$y_spend_pc)
+```
+
+  For this scatter plot, I ran the same plot as the previous one, but it changed from 2017 to 2014. Therefore, we are comparing the variable spending per capita between 2 different years, 2014 and 2018. The correlation coefficient went from 0.97 to 0.78, telling us that the spending per capita starts to vary more with bigger gaps between the years and as more time goes on. Predictions get noticeably worse 4 years away from 2018 than 1 year away. 
+
+```{r echo = FALSE, message = FALSE, warning = FALSE}
+x <- model_df %>% select(-location_name, -fips, -y_spend_pc)
+cor. <- cor(x)
+data.frame(n = nrow(x), predictors = ncol(x), rank = qr(as.matrix(x))$rank,
+           pairs_above_0.95 = sum(abs(cor.[upper.tri(cor.)]) > 0.95))
+round(cor(x %>% select(starts_with("spend_pc_"))), 2)
+sort(cor(x, model_df$y_spend_pc)[, 1], decreasing = TRUE)[1:10]
+```
+  This Collinearity table shows that many of our 48 predictors are very similar to each other and overlap in information.  Although there are no predictors that are exact combinations of each other since the predictor matrix is full rank, 103 of the 1,128 pairs of predictors are correlated more than 0.95. This is important to note, and this is a reason to use a lasso or ridge model. A normal regression with all the predictors out of 51 observations would be shaky and unreliable.  
+
+```{r echo = FALSE, fig.width=7, fig.height=6}
+map_2010_2014 <- ggplot(
+  healthcare_all_maps %>%
+    filter(year_id <= 2014)
+) +
+  geom_sf(aes(fill = spend_pc), color = "white", linewidth = 0.15) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    trans = "sqrt",
+    name = "Healthcare spending per capita",
+    labels = dollar,
+    guide = guide_colorbar(barwidth = 15, barheight = 0.6)
+  ) +
+  coord_sf(crs = 5070, datum = NA, expand = FALSE) +
+  facet_wrap(~year_id, ncol = 3) +
+  labs(
+    title = "Healthcare Spending Across U.S. States",
+    subtitle = "All-payer spending per capita for 2010-2014"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(size = 16, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    strip.text = element_text(size = 12, face = "bold"),
+    legend.position = "bottom",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9),
+    panel.spacing = unit(0.5, "cm"),
+    plot.margin = margin(10, 10, 10, 10)
+  )
+
+map_2010_2014
+```
+
+```{r echo = FALSE, fig.width=7, fig.height=6}
+map_2015_2019 <- ggplot(
+  healthcare_all_maps %>%
+    filter(year_id >= 2015)
+) +
+  geom_sf(aes(fill = spend_pc), color = "white", linewidth = 0.15) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    trans = "sqrt",
+    name = "Healthcare spending per capita",
+    labels = dollar,
+    guide = guide_colorbar(barwidth = 15, barheight = 0.6)
+  ) +
+  coord_sf(crs = 5070, datum = NA, expand = FALSE) +
+  facet_wrap(~year_id, ncol = 3) +
+  labs(
+    title = "Healthcare Spending Across U.S. States",
+    subtitle = "All-payer spending per capita for 2015-2019"
+  ) +
+  theme_void() +
+  theme(
+    plot.title = element_text(size = 16, face = "bold"),
+    plot.subtitle = element_text(size = 12),
+    strip.text = element_text(size = 12, face = "bold"),
+    legend.position = "bottom",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9),
+    panel.spacing = unit(0.5, "cm"),
+    plot.margin = margin(10, 10, 10, 10)
+  )
+
+map_2015_2019
+```
+ 
+  The first Figure shows maps that illustrate state all- payer spending from 2010 to 2014. The second Figure shows maps that illustrate state all- payer spending from 2015 to 2019. The Region that has the highest all-paying spending is the Northeast. The states that have the lowest all-payer are towards the west, including Idaho, Nevada, and Utah. Regional patterns stay relatively similar throughout all the years. 
+ 
+  Overall, the state spending position overtime stays relatively constant throughout regions and close years are very similar to each other. There is a lot of ovarlapping information with in the predictors and pairs can get highly correlated, meaining a Ridge or Lasso would be sufficient models for this dataset.
 
 # Models
 ``` {r include=FALSE, echo=FALSE}
