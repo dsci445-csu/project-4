@@ -559,8 +559,8 @@ variables or splits from the data, backward selection and the tree, do worse and
 change noticeably when one state is removed.
 
 **Utilization matters more than price.** Services per person track spending far more
-closely than spending per service: states spend more because they deliver more care,
-not because each service costs more. That fits the literature review's focus on how
+closely than spending per service: differences in spending line up much more with how
+many services states provide than with the price of each service. That fits the literature review's focus on how
 much care is used, though our data can't say whether the extra use comes from supply
 (Gaffney) or demand (Bhattacharya et al.).
 
@@ -568,7 +568,7 @@ much care is used, though our data can't say whether the extra use comes from su
 care for enteric infections, and all-payer spending barely predicts it, so these
 results should not be generalized to total health care spending. There are only 51
 states, the IHME values are themselves modelled estimates with uncertainty intervals,
-and Pennsylvania's 2017 drop is most likely a change in the underlying data.
+and Pennsylvania's 2017 drop may reflect a change in how the data were estimated.
 
 # References, Citations
 
