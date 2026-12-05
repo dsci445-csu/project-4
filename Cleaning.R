@@ -105,7 +105,7 @@ model_df <- model_df %>% filter(location_name != "United States")
 #   - Only medicaid columns have price/volume breakdown.
 
 library(readr)
-write_csv(model_df, "/Users/smotes/Documents/DSCI 445/Project/project-4/model_df.csv")
+write_csv(model_df, "model_df.csv")
 
 # dim(model_df)
 # colSums(is.na(model_df))
@@ -128,3 +128,4 @@ write_csv(model_df, "/Users/smotes/Documents/DSCI 445/Project/project-4/model_df
 #          toc == "All toc",
 #          acause == "all",
 #          sex_name == "Both")
+
