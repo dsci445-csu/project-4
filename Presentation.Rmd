@@ -1,0 +1,27 @@
+---
+title: "Presentation"
+output: ioslides_presentation
+author: authors
+---
+
+# Motivation, Research Question
+
+
+# Exploratory Data Analysis
+
+## Data Wrangling Decisions
+
+
+# Basline Comparison, Data Quirks
+
+# Backwards Subset Selection (BIC)
+
+# Ridge and LASSO
+
+# Non-linear Relationship?
+
+# Regression Tree
+
+# Comparing Cross-validations
+
+# Conclusion
