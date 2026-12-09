@@ -4,17 +4,102 @@ output: ioslides_presentation
 author: authors
 ---
 
-# Motivation, Research Question
+```{r include=FALSE}
+library(tidyverse)
+library(tidymodels)
+library(knitr)
+library(glmnet)
+library(leaps)
+library(rpart)
+library(sf)
+library(scales)
+library(patchwork)
+library(ggrepel)
+set.seed(445)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 6.5, fig.height = 3)
+```
 
+```{r include=FALSE }
+df <- read.csv("model_df.csv")
+```
+
+
+
+
+
+# Motivation, Research Question
+How well can we predict healthcare expenditure in a given year, knowing that payer's history?
 
 # Exploratory Data Analysis
 
 ## Data Wrangling Decisions
 
 
-# Basline Comparison, Data Quirks
+# Analysis
 
-# Backwards Subset Selection (BIC)
+## Data Quirks, Baseline Comparison
+
+``` {r include=FALSE}
+# Creating a helper function for cross validation:
+# For LOOCV, K = n. For 10-fold, K= 10
+# "fit_fn" is the model used.
+# Returns CV error
+cv_rmse <- function(fit_fn, K) {
+  folds <- sample(rep(1:K, length.out = n)) 
+  pred  <- numeric(n)
+  for (k in 1:K) {
+    test_rows <- which(folds == k)
+    pred[test_rows] <- fit_fn(df[-test_rows, ], df[test_rows, ])
+  }
+  sqrt(mean((df$y_spend_pc - pred)^2))
+}
+
+# Another helper function.
+# A successful model should be better at predicting the spending value in 2018 than
+# 2017's value.
+
+fit_persist <- function(train, test) test$spend_pc_2017
+```
+
+The biggest issue with our data is that the per-capita spending value in the year prior to our target (2017) is *very highly correlated with the current value.* 
+
+A successful model should be able to predict pc spending in 2018 better than the previous year's value. We can extrapolate 2017 spending as the baseline comparison as follows: 
+
+## MLR Baseline:
+
+``` {r include=TRUE}
+# MLR, LASSO, Ridge, Random trees/boosting, GAM?
+# Backwards stepwise subset selection?
+
+dat <- read.csv("model_df.csv")
+# Keep only the response and the 48 predictors (drop state name and fips)
+df <- dat[, !(names(dat) %in% c("location_name", "fips"))]
+n  <- nrow(df)
+# Names of all predictors:
+predictors <- setdiff(names(df), "y_spend_pc")
+```
+
+``` {r include=TRUE, echo=FALSE}
+# MLR specification.
+# Ideally use a small amount of predictors, since having n rougly equal to p is bad here
+
+# "grepl" returns a logical vector, similar to a boolean mask in python data wrangling
+recent <- predictors[grepl("_2017$", predictors)]
+# creates a string of the formula used here, being "y_spend_pc ~ recent1 + recent2, etc.
+mlr_fit <- function(train, test) {
+  predict(lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = train), newdata = test)
+}
+mlr <- lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = df)
+mlr_coef <- summary(mlr)$coefficients
+kable(data.frame(Estimate = signif(mlr_coef[, 1], 3), `Std. error` = signif(mlr_coef[, 2], 3),
+                 `p-value` = signif(mlr_coef[, 4], 2), check.names = FALSE),
+      caption = sprintf("MLR on the 2017 predictors (R-squared = %.3f, adjusted %.3f).",
+                        summary(mlr)$r.squared, summary(mlr)$adj.r.squared))
+```
+
+
+## Backwards Subset Selection (BIC)
 
 # Ridge and LASSO
 
