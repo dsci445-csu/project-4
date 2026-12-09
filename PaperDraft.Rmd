@@ -42,7 +42,6 @@ We first explore the data to understand the response, how spending changes over 
 
   These economic theories helped us choose appropriate estimators for predicting health care spending. To model the effect of supply on patients, we used type of care as a proxy, as different types of care have different associated costs which contribute to overall spending. The effect of demand was modeled by insurance type and payer health (infant mortality, life expectancy, and cause). These factors are the main reasons people demand health care and serve as good proxies for demand pressures.
 
-  To inform our model choice, we decided to look at the relationships between the estimators and outcome. 
 
 # Data Wrangling
 
