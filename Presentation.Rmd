@@ -1,7 +1,8 @@
 ---
-title: "Presentation"
-output: ioslides_presentation
-author: authors
+title: "Factors in Health Care Spending"
+output:
+  ioslides_presentation
+author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
 ---
 
 ```{r include=FALSE}
@@ -28,8 +29,22 @@ df <- read.csv("model_df.csv")
 
 
 
-# Motivation, Research Question
-How well can we predict healthcare expenditure in a given year, knowing that payer's history?
+## Research Question
+- What factors contribute to increases in healthcare spending across states?
+- Using these factors, can we predict healthcare spending accurately?
+
+## Background Research | Supply vs. Demand Pressures in Health Care
+- Demand:
+  - Aging population
+  - Increases in Utilization 
+  - Rise in Chronic Health Conditions
+  
+- Supply:
+  - Stagnant Sectors: Advancements in **technology** don't contribute to **productivity**
+  - Labor Intensive Industry
+  - Highly Skilled Laborers mean Higher Wages
+  
+- **Demand** determines distribution, **Supply** determines amount of service provided
 
 # Exploratory Data Analysis
 
