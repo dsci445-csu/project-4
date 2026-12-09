@@ -115,13 +115,143 @@ kable(data.frame(Estimate = signif(mlr_coef[, 1], 3), `Std. error` = signif(mlr_
 
 
 ## Backwards Subset Selection (BIC)
+We might expect backwards subset selection to choose the most recent years as valuable predictors of spending per capita in 2018, given the covariance of 2018's first lag and its true value.
+``` {r include=TRUE, echo=FALSE}
+# Backwards selection (results)
+bw_full <- suppressWarnings(
+  regsubsets(y_spend_pc ~ ., data = df, nvmax = 20,
+             method = "backward", really.big = TRUE))
+best_size <- which.min(summary(bw_full)$bic)
+selected  <- names(coef(bw_full, best_size))[-1]
+sel_years <- table(factor(sub(".*_(\\d{4})$", "\\1", selected), levels = 2010:2017))
+```
 
-# Ridge and LASSO
+``` {r include=TRUE, echo=FALSE}
+# Backwards subset selection
+# start with every predictor, remove one at a time.
+# Each time, choose model with lowest BIC
+fit_backward <- function(train, test) {
+  bw <- suppressWarnings(
+    regsubsets(y_spend_pc ~ ., data = train, nvmax = 20,
+               method = "backward", really.big = TRUE))
+  best <- which.min(summary(bw)$bic)
+  vars <- names(coef(bw, best))[-1]
+  f <- as.formula(paste("y_spend_pc ~", paste(vars, collapse = " + ")))
+  predict(lm(f, data = train), newdata = test)
+}
+```
+Backward selection kept `r length(selected)` predictors: `r paste(selected, collapse = ", ")`.
 
-# Non-linear Relationship?
+## Ridge Regression
+``` {r include=TRUE, echo=FALSE}
+# Ridge and LASSO specifications
+# For ridge (alpha = 0), glmnet's default penalty sequence stops at a fairly large
+# penalty, which shrinks every fit toward the mean. A wider grid fixes that.
+ridge_grid <- 10^seq(3, -4, length.out = 120)
+fit_glmnet <- function(train, test, alpha) {
+  x_tr <- as.matrix(train[, predictors])
+  x_te <- as.matrix(test[, predictors])
+  lam  <- if (alpha == 0) ridge_grid else NULL
+  cv   <- cv.glmnet(x_tr, train$y_spend_pc, alpha = alpha, nfolds = 10, lambda = lam)
+  as.numeric(predict(cv, x_te, s = "lambda.min"))
+}
+fit_ridge <- function(train, test) fit_glmnet(train, test, alpha = 0)
+fit_lasso <- function(train, test) fit_glmnet(train, test, alpha = 1)
 
-# Regression Tree
+x_all <- as.matrix(df[, predictors])
+cv_ridge <- cv.glmnet(x_all, df$y_spend_pc, alpha = 0, nfolds = 10, lambda = ridge_grid)
+ridge_coef <- coef(cv_ridge, s = "lambda.min")[, 1]
+ridge_pc <- ridge_coef[grepl("^spend_pc_", names(ridge_coef))]
+kable(t(round(setNames(ridge_pc, sub("spend_pc_", "", names(ridge_pc))), 3)),
+      caption = "Ridge coefficients on spending per capita, by year.")
+```
 
-# Comparing Cross-validations
+## LASSO
+
+``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
+x_all <- as.matrix(df[, predictors])
+cv_lasso <- cv.glmnet(x_all, df$y_spend_pc, alpha = 1, nfolds = 10)
+
+coefs <- coef(cv_lasso, s = "lambda.min")
+```   
+
+``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
+kept <- coefs[coefs[, 1] != 0, 1]
+kable(data.frame(Coefficient = signif(kept, 3)),
+      caption = "Predictors LASSO keeps at the best lambda.")
+```  
+
+## Polynomial Regression
+
+``` {r include=TRUE, echo=FALSE}
+# Polynomial specifications for degree 2 and 3.
+fit_poly2 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 2), data = train), newdata = test)
+}
+fit_poly3 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 3), data = train), newdata = test)
+}
+```
+
+## Regression Tree
+
+``` {r include=TRUE,echo=FALSE}
+# Tree specification
+fit_tree <- function(train, test) {
+  tr <- rpart(y_spend_pc ~ ., data = train, method = "anova",
+              control = rpart.control(minsplit = 8, minbucket = 3, cp = 0))
+  best_cp <- tr$cptable[which.min(tr$cptable[, "xerror"]), "CP"]
+  predict(prune(tr, cp = best_cp), newdata = test)
+}
+```
+
+``` {r include=TRUE, echo=FALSE, fig.height=3.2, fig.width=5.5}
+tree_full <- rpart(y_spend_pc ~ ., data = df, method = "anova",
+                   control = rpart.control(minsplit = 8, minbucket = 3, cp = 0))
+best_cp  <- tree_full$cptable[which.min(tree_full$cptable[, "xerror"]), "CP"]
+tree_pruned <- prune(tree_full, cp = best_cp)
+
+par(mar = c(1, 1, 1, 1), xpd = NA)
+plot(tree_pruned, uniform = TRUE, margin = 0.12)
+text(tree_pruned, use.n = TRUE, cex = 0.7)
+
+```   
+
+## Comparing Cross-validations
+
+
+Previously, when running this analysis on the data at the county level, we had seen differences in LOOCV and K-fold CV which could come from the following:  
+- Covariance among counties: Counties in the same state or region could have similar policy, markets, and distributions of payer type. A random split might put near duplicates into training and not test well, or near duplicates divided perfectly among train/test, which does test well.  
+- More data: n is small here, using more data is better, and LOOCV is deterministic as opposed to dependent on random sample.  
+- Outliers/Variance: Counties differ massively in size. Random splits don't address one or two counties having a large influcence on the data as a whole.  
+
+--- 
+When recreating this comparison at the state level, both methods are roughly equal:
+
+```{r include=TRUE, echo=FALSE}
+# Specifications for displaying results
+models <- list(
+  "2017 value persistence" = fit_persist,
+  "MLR (2017)"  = mlr_fit,
+  "Ridge" = fit_ridge,
+  "LASSO" = fit_lasso,
+  "Backward (BIC)" = fit_backward,
+  "Tree" = fit_tree,
+  "Poly deg 2" = fit_poly2,
+  "Poly deg 3" = fit_poly3
+)
+results <- data.frame(model = names(models), LOOCV = NA, KFold10 = NA)
+for (i in seq_along(models)) {
+  results$LOOCV[i] <- cv_rmse(models[[i]], K = n)
+  # 10-fold depends on the random split, so average over 10 different splits
+  results$KFold10[i] <- mean(replicate(10, cv_rmse(models[[i]], K = 10)))
+}
+
+results$LOOCV   <- round(results$LOOCV, 3)
+results$KFold10 <- round(results$KFold10, 3)
+kable(results[order(results$LOOCV), ], row.names = FALSE,
+      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"),
+      caption = "Cross-validated prediction error (dollars per person).")
+```
 
 # Conclusion
