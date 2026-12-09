@@ -219,15 +219,14 @@ text(tree_pruned, use.n = TRUE, cex = 0.7)
 
 ## Comparing Cross-validations
 
-
 Previously, when running this analysis on the data at the county level, we had seen differences in LOOCV and K-fold CV which could come from the following:  
 - Covariance among counties: Counties in the same state or region could have similar policy, markets, and distributions of payer type. A random split might put near duplicates into training and not test well, or near duplicates divided perfectly among train/test, which does test well.  
 - More data: n is small here, using more data is better, and LOOCV is deterministic as opposed to dependent on random sample.  
 - Outliers/Variance: Counties differ massively in size. Random splits don't address one or two counties having a large influcence on the data as a whole.  
 
---- 
-When recreating this comparison at the state level, both methods are roughly equal:
+---  
 
+When recreating this comparison at the state level, both methods are roughly equal in every model but the regression tree:
 ```{r include=TRUE, echo=FALSE}
 # Specifications for displaying results
 models <- list(
@@ -250,8 +249,145 @@ for (i in seq_along(models)) {
 results$LOOCV   <- round(results$LOOCV, 3)
 results$KFold10 <- round(results$KFold10, 3)
 kable(results[order(results$LOOCV), ], row.names = FALSE,
-      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"),
-      caption = "Cross-validated prediction error (dollars per person).")
+      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"))
+```   
+
+## Differences in Cross-Validations    
+
+This could come from:  
+- High variance in regression tree models. Especially since a tree fit to our data relies almost entirely on the value of spending per capita in 2017 as a predictor, small differences in the training data can change the fit of a tree.
+- LOOCV might be slightly better than K-fold for our two models with better predictive accuracy because of the details mentioned before about a deterministic CV error and the fact that LOOCV sees more data (which is valuable here since n is low).  
+- Models that have worse predictive power than the value of per capita spending in 2017 are where LOOCV and K-fold agree the most, which makes sense since CV under different schemes might pick a different lambda. Under regression, the scheme is always the same.
+
+
+## Conclusion 
+
+To check how far these results generalize, we ran two more tests on the same models.
+First, we trained each model on 2018 and used it to predict 2019, a year none of the
+models had seen, using each state's 2011–2018 values as the predictors. Second, we
+reran everything without Pennsylvania, whose spending fell by more than half in 2017.
+
+---
+
+```{r sensitivity, cache=TRUE}
+# Rebuild the state-year data for any target year, with the same filters as
+# Cleaning.R. Years are relabelled so the most recent year is always "2017",
+# which lets the 2019 data go straight into the model functions above.
+cols <- c("year_id", "location_name", "payer", "toc", "acause", "age_name",
+          "sex_name", "spend_per_capita_mean", "spend_per_bene_mean",
+          "spend_per_vol_mean", "vol_per_capita_mean", "vol_per_bene_mean")
+med <- map_dfr(c("T8.CSV", "T9.CSV", "T10.CSV"),
+               ~ read_csv(.x, col_select = all_of(cols), show_col_types = FALSE)) %>%
+  filter(age_name == "Age/sex-standardized", payer == "mdcd", toc == "AM",
+         acause == "_enteric_all", sex_name == "Both") %>%
+  transmute(year_id, location_name, spend_pc = spend_per_capita_mean,
+            spend_bene = spend_per_bene_mean, spend_vol = spend_per_vol_mean,
+            vol_pc = vol_per_capita_mean, vol_bene = vol_per_bene_mean)
+allp <- read_csv("T4.CSV", show_col_types = FALSE) %>%
+  filter(age_name == "Age/sex-standardized", payer == "All payers",
+         toc == "All toc", acause == "all", sex_name == "Both") %>%
+  transmute(year_id, location_name, allpayer_pc = spend_per_capita_mean)
+state_years <- inner_join(med, allp, by = c("year_id", "location_name")) %>%
+  filter(location_name != "United States")
+
+as_model_df <- function(target) {
+  y <- state_years %>% filter(year_id == target) %>%
+    select(location_name, y_spend_pc = spend_pc)
+  x <- state_years %>%
+    filter(year_id < target, year_id >= target - 8) %>%
+    mutate(year_id = year_id - (target - 2018)) %>%
+    pivot_wider(id_cols = location_name, names_from = year_id,
+                values_from = c(spend_pc, spend_bene, spend_vol, vol_pc,
+                                vol_bene, allpayer_pc),
+                names_glue = "{.value}_{year_id}")
+  inner_join(y, x, by = "location_name") %>% arrange(location_name)
+}
+# Sanity check: the rebuilt 2018 data must match model_df.csv.
+chk <- inner_join(as_model_df(2018), dat, by = "location_name")
+stopifnot(nrow(chk) == 51, isTRUE(all.equal(chk$y_spend_pc.x, chk$y_spend_pc.y)),
+          isTRUE(all.equal(chk$spend_pc_2017.x, chk$spend_pc_2017.y)))
+
+y19     <- as_model_df(2019)
+d19     <- y19 %>% select(-location_name)
+d19_pa  <- y19 %>% filter(location_name != "Pennsylvania") %>% select(-location_name)
+pa_i    <- which(dat$location_name == "Pennsylvania")
+df_nopa <- df[-pa_i, ]
+
+loo_on  <- function(d, fit) {
+  p <- sapply(seq_len(nrow(d)), function(i) fit(d[-i, ], d[i, , drop = FALSE]))
+  sqrt(mean((d$y_spend_pc - p)^2))
+}
+rmse_on <- function(test, pred) sqrt(mean((test$y_spend_pc - pred)^2))
+fits <- c(list("Guess the average" = function(tr, te) rep(mean(tr$y_spend_pc), nrow(te))),
+          models)
+
+set.seed(445)
+sens <- tibble(
+  Model          = names(fits),
+  `LOOCV, all`   = c(loo_on(df, fits[[1]]),
+                     results$LOOCV[match(names(models), results$model)]),
+  `LOOCV, no PA` = map_dbl(fits, ~ loo_on(df_nopa, .x)),
+  `2019, all`    = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19, f(df, d19))))),
+  `2019, no PA`  = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19_pa, f(df_nopa, d19_pa)))))
+) %>% arrange(`LOOCV, all`)
+
+set.seed(445)
+pa_lasso <- fit_lasso(df[-pa_i, ], df[pa_i, , drop = FALSE])
 ```
 
-# Conclusion
+```{r}
+kable(sens, digits = 3,
+      caption = "Prediction error (dollars per person). LOOCV is for 2018; 2019 uses models trained on 2018, averaged over 10 random cross-validation splits. 'No PA' leaves out Pennsylvania.")
+g <- function(model, col) sens[[col]][sens$Model == model]
+persist <- "2017 value persistence"
+```
+
+---
+
+**Spending on this category is highly persistent.** Guessing the national average
+misses each state by about \$`r sprintf("%.2f", g("Guess the average", "LOOCV, all"))`
+per person; simply carrying last year's value forward cuts that to
+\$`r sprintf("%.2f", g(persist, "LOOCV, all"))`, which accounts for about
+`r sprintf("%.0f", 100 * (1 - (g(persist, "LOOCV, all") / g("Guess the average", "LOOCV, all"))^2))`%
+of the variation between states. The best model, LASSO, improves on that by
+`r sprintf("%.0f", 100 * (1 - g("LASSO", "LOOCV, all") / g(persist, "LOOCV, all")))`% in
+cross-validation and
+`r sprintf("%.0f", 100 * (1 - g("LASSO", "2019, all") / g(persist, "2019, all")))`% when
+predicting 2019. The other 47 predictors add little beyond the most recent year.
+
+**LASSO's advantage is fragile.** Without Pennsylvania, carrying last year forward
+beats every model in cross-validation
+(\$`r sprintf("%.3f", g(persist, "LOOCV, no PA"))` against
+\$`r sprintf("%.3f", g("LASSO", "LOOCV, no PA"))` for LASSO). LASSO's lead came from a
+single state: it puts a weight above 1 on the most recent year and negative weights on
+older years, so for Pennsylvania, whose spending had just fallen from a high level, it
+predicted \$`r sprintf("%.2f", pa_lasso)` against an actual
+\$`r sprintf("%.2f", dat$y_spend_pc[pa_i])`, while last year's value predicted
+\$`r sprintf("%.2f", dat$spend_pc_2017[pa_i])`. In the 2019 test LASSO stays ahead of last
+year's value even without Pennsylvania (\$`r sprintf("%.3f", g("LASSO", "2019, no PA"))`
+against \$`r sprintf("%.3f", g(persist, "2019, no PA"))`), but a quadratic in last year's
+spending alone does almost as well (\$`r sprintf("%.3f", g("Poly deg 2", "2019, no PA"))`).
+Either way, the gain comes from using last year's value better rather than from the
+other predictors, and with 51 states it should not be presented as firm. LASSO's own
+cross-validated choice of penalty is also sensitive to the random split, which is why
+the 2019 errors are averaged over 10 splits. Methods that choose
+variables or splits from the data, backward selection and the tree, do worse and
+change noticeably when one state is removed.
+
+---
+
+**Utilization matters more than price.** Services per person track spending far more
+closely than spending per service: differences in spending line up much more with how
+many services states provide than with the price of each service. That fits the literature review's focus on how
+much care is used, though our data can't say whether the extra use comes from supply
+(Gaffney) or demand (Bhattacharya et al.).
+
+**Limitations.** Our response is one narrow slice of spending, Medicaid outpatient
+care for enteric infections, and all-payer spending barely predicts it, so these
+results should not be generalized to total health care spending. There are only 51
+states, the IHME values are themselves modelled estimates with uncertainty intervals,
+and Pennsylvania's 2017 drop may reflect a change in how the data were estimated.
+
+## References
+
+Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"
