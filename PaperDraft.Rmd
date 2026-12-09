@@ -571,4 +571,15 @@ and Pennsylvania's 2017 drop may reflect a change in how the data were estimated
 
 # References, Citations
 
-Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"
+Dieleman, Joseph L., Maxwell Weil, Meera Beauchamp, et al. “Drivers of Variation in Health Care Spending Across US Counties.” JAMA Health Forum 6, no. 2 (2025): e245220. https://doi.org/10.1001/jamahealthforum.2024.5220.
+
+Erixon, Fredrik, and Erik van der Marel. WHAT IS DRIVING THE RISE IN HEALTH CARE EXPENDITURES? An Inquiry into the Nature and Causes of the Cost Disease. European Centre for International Political Economy, 2011. https://www.jstor.org/stable/resrep23971.
+
+Gaffney, Adam, Danny McCormick, Gracie Himmelstein, Steffie Woolhandler, and David U. Himmelstein. “Demand and Supply Drivers of Medicare and Non-Medicare Health Spending: An Analysis of U.S. States, 1991–2019.” International Journal of Social Determinants of Health and Health Services 55, no. 1 (2025): 55–63. https://doi.org/10.1177/27551938241258399.
+
+“Health Economics - National Library of Medicine Institution.” Accessed December 9, 2026. https://catalog.nlm.nih.gov/discovery/fulldisplay/alma9916249503406676/01NLM_INST:01NLM_INST.
+Institute for Health Metrics and Evaluation. “United States Health Care Spending by Health Condition and County 2010-2019.” Institute for Health Metrics and Evaluation, 2025. https://doi.org/10.6069/GW81-6R88.
+
+kffaeronw. “What Factors Contribute to U.S. Health Care Spending? - Health Care Costs and Affordability.” KFF, November 30, 2026. https://www.kff.org/health-costs/health-policy-101-health-care-costs-and-affordability/?entry=table-of-contents-what-factors-contribute-to-u-s-health-care-spending.
+
+“United States Mortality DataBase.” United States Demography DataBases, n.d. Accessed December 1, 2026. https://usa.demog.berkeley.edu/mortality/.
