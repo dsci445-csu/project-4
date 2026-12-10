@@ -536,7 +536,7 @@ persist <- "2017 value persistence"
 
 - **Without Pennsylvania**, last year's value beats every model in cross-validation (\$`r sprintf("%.3f", g(persist, "LOOCV, no PA"))` vs. \$`r sprintf("%.3f", g("LASSO", "LOOCV, no PA"))` for LASSO)
 - **For Pennsylvania**, LASSO predicted \$`r sprintf("%.2f", pa_lasso)` (actual \$`r sprintf("%.2f", dat$y_spend_pc[pa_i])`); last year's value said \$`r sprintf("%.2f", dat$spend_pc_2017[pa_i])`, so LASSO's lead came from this one state
-- **On 2019 without Pennsylvania**, a quadratic in last year's spending alone nearly matches LASSO
+- **On 2019 without Pennsylvania**, a simple curve using only last year's spending does almost as well as LASSO
 - The gain comes from using last year's value better, not from the other 47 predictors
 
 ## Limitations
