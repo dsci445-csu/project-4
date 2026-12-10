@@ -5,6 +5,7 @@ output:
 author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
 ---
 
+
 ```{r include=FALSE}
 library(tidyverse)
 library(tidymodels)
@@ -22,7 +23,8 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
 ```
 
 ```{r include=FALSE }
-df <- read.csv("model_df.csv")
+model_df <- read.csv("model_df.csv")
+df <- model_df
 ```
 
 
@@ -46,9 +48,96 @@ df <- read.csv("model_df.csv")
   
 - **Demand** determines distribution, **Supply** determines amount of service provided
 
-# Exploratory Data Analysis
 
-## Data Wrangling Decisions
+## Exploratory Data Analysis
+
+We are using the a data set from the Institute for Health Metrics and Evaluation (IHME) that tracks United States Healthcare Spending by Condition from 2010 to 2019 across the 50 states and the District of Columbia.  
+
+
+- The data set has 51 rows, one for each state and Washington D.C
+
+
+- The data set has 51 columns: the state name, its FIPS code, the response and the 48 predictors. 
+
+
+- No values are missing.  
+
+
+## Distribution of Healthcare Spending
+
+```{r fig.width = 8, fig.height = 4.2}
+# Response distribution and extremes
+ggplot(model_df, aes(y_spend_pc)) +
+  geom_histogram(bins = 15, fill = "red", color = "white") +
+  labs(x = "Medicaid spending per capita in 2018", y = "States")
+
+```
+
+
+## Spending Overtime
+
+```{r fig.width = 8, fig.height = 4.2}
+p17 <- ggplot(model_df, aes(spend_pc_2017, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
+                              1.5 * sd(y_spend_pc - spend_pc_2017)),
+            vjust = -0.7, size = 2.5) +
+  labs(x = "2017 spending per capita", y = "2018 spending per capita",
+       title = sprintf("2017 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2017, model_df$y_spend_pc)))
+p14 <- ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
+                              1.5 * sd(y_spend_pc - spend_pc_2014)),
+            vjust = -0.7, size = 2.5) +
+  labs(x = "2014 spending per capita", y = NULL,
+       title = sprintf("2014 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2014, model_df$y_spend_pc)))
+(p17 | p14) & theme(plot.title = element_text(size = 10))
+```
+
+## Correlation and Multicollinearity
+
+```{r}
+x <- model_df %>% select(-location_name, -fips, -y_spend_pc)
+cor. <- cor(x)
+kable(data.frame(States = nrow(x), Predictors = ncol(x),
+                 `Matrix rank` = qr(as.matrix(x))$rank,
+                 `Pairs with r > 0.95` = sum(abs(cor.[upper.tri(cor.)]) > 0.95),
+                 check.names = FALSE),
+      caption = "Collinearity among the predictors.")
+
+```
+
+
+## Spending Across States
+
+
+```{r fig.width = 8, fig.height = 4.2}
+healthcare_all_maps <- readRDS("healthcare_all_maps.rds")
+ggplot(healthcare_all_maps) +
+  geom_sf(aes(fill = spend_pc), color = "white", linewidth = 0.1) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    trans = "sqrt",
+    name = "All-payer spending per capita",
+    labels = dollar,
+    guide = guide_colorbar(barwidth = 12, barheight = 0.5)
+  ) +
+  coord_sf(crs = 5070, datum = NA, expand = FALSE) +
+  facet_wrap(~year_id, ncol = 5) +
+  theme_void(base_size = 8) +
+  theme(
+    strip.text = element_text(face = "bold"),
+    legend.position = "bottom",
+    panel.spacing = unit(0.2, "cm")
+  )
+```
+
+
+
 
 
 ## Which Predictors Track 2018 Spending?
