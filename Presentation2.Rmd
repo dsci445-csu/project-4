@@ -1,0 +1,499 @@
+---
+title: "Factors in Health Care Spending"
+output:
+  ioslides_presentation
+author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
+---
+
+
+```{r include=FALSE}
+library(tidyverse)
+library(tidymodels)
+library(knitr)
+library(glmnet)
+library(leaps)
+library(rpart)
+library(sf)
+library(scales)
+library(patchwork)
+library(ggrepel)
+set.seed(445)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 6.5, fig.height = 3)
+```
+
+```{r include=FALSE }
+model_df <- read.csv("model_df.csv")
+df <- model_df
+```
+
+<style>
+table.tight th, table.tight td { padding: 5px 12px !important; font-size: 17px; }
+</style>
+
+## Research Question
+- What factors contribute to changes in healthcare spending across years?
+- Using these factors, can we predict healthcare spending accurately? Can we beat the baseline forecast of using any given year's previous value as an estimate for the newest value?
+
+## Background Research | Supply vs. Demand Pressures in Health Care
+- Demand:
+  - Aging population
+  - Increases in Utilization 
+  - Rise in Chronic Health Conditions
+  
+- Supply:
+  - Stagnant Sectors: Advancements in **technology** don't contribute to **productivity**
+  - Labor Intensive Industry
+  - Highly Skilled Laborers mean Higher Wages
+  
+- **Demand** determines distribution, **Supply** determines amount of service provided
+
+
+## Exploratory Data Analysis
+
+We are using a data set from the Institute for Health Metrics and Evaluation (IHME) that tracks United States Healthcare Spending by Condition from 2010 to 2019 across the 50 states and the District of Columbia. We pivoted the initial panel data into the following structure: 
+
+
+- 51 rows, one for each state and Washington D.C.
+
+- 51 columns: the state name, its FIPS code, the response and the 48 predictors, which cover 8 lagged values of various measurements of healthcare expenditure.
+
+- **Response:** 2018 Medicaid spending per person on outpatient care for enteric infections, adjusted for age and sex
+
+## Spending Persistence
+
+```{r fig.width = 8, fig.height = 3.6}
+p17 <- ggplot(model_df, aes(spend_pc_2017, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text_repel(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
+                                    1.5 * sd(y_spend_pc - spend_pc_2017)),
+                  size = 3.5, min.segment.length = 0, seed = 1) +
+  labs(x = "2017 spending per capita", y = "2018 spending per capita",
+       title = sprintf("2017 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2017, model_df$y_spend_pc)))
+p14 <- ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text_repel(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
+                                    1.5 * sd(y_spend_pc - spend_pc_2014)),
+                  size = 3.5, min.segment.length = 0, seed = 1) +
+  labs(x = "2014 spending per capita", y = NULL,
+       title = sprintf("2014 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2014, model_df$y_spend_pc)))
+(p17 | p14) & theme_minimal(base_size = 12) &
+  theme(plot.title = element_text(size = 12), panel.grid.minor = element_blank())
+```
+
+- The value of per capita spending in 2017 is very highly correlated with that of 2018, our forecast year.  
+- Correlation continues into later lags, but with more noise.
+
+## Which Predictors Track 2018 Spending?
+
+```{r fig.width = 8, fig.height = 4.2}
+# Other 2017 predictors against 2018 spending.
+model_df <- read.csv("model_df.csv")
+x_eda <- model_df %>% select(-location_name, -fips, -y_spend_pc)
+pred_names <- c(spend_bene  = "Spending per beneficiary",
+                spend_vol   = "Spending per service (price)",
+                vol_pc      = "Services per capita",
+                vol_bene    = "Services per beneficiary",
+                allpayer_pc = "All-payer spending per capita")
+long17 <- model_df %>%
+  select(y_spend_pc, paste0(names(pred_names), "_2017")) %>%
+  pivot_longer(-y_spend_pc, names_to = "var", values_to = "x") %>%
+  mutate(family = sub("_2017$", "", var)) %>%
+  group_by(family) %>%
+  mutate(panel = sprintf("%s (r = %.2f)", pred_names[family], cor(x, y_spend_pc))) %>%
+  ungroup()
+r17 <- long17 %>% distinct(family, panel) %>%
+  mutate(r = as.numeric(sub(".*r = ([-0-9.]+)\\)", "\\1", panel))) %>%
+  arrange(-r)
+long17$panel <- factor(long17$panel, levels = r17$panel)
+
+ggplot(long17, aes(x, y_spend_pc)) +
+  geom_point(size = 1.5, color = "#257de0", alpha = 0.8) +
+  geom_smooth(method = "lm", se = FALSE, color = "grey30", linewidth = 0.6) +
+  facet_wrap(~panel, scales = "free_x", ncol = 3,
+             labeller = label_wrap_gen(width = 26)) +
+  scale_x_continuous(labels = label_comma()) +
+  labs(x = "2017 value of the predictor", y = "2018 spending per capita ($)") +
+  theme_minimal(base_size = 12) +
+  theme(strip.text = element_text(face = "bold", hjust = 0),
+        panel.grid.minor = element_blank())
+```
+
+- Services per person (r = `r sprintf("%.2f", r17$r[r17$family == "vol_pc"])`) track spending far more closely than price per service (r = `r sprintf("%.2f", r17$r[r17$family == "spend_vol"])`)
+
+## Recent Years Predict Best
+
+```{r fig.width = 8, fig.height = 3.8}
+families <- c(spend_pc = "Spending per capita", pred_names)
+fam_cols <- setNames(c("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"),
+                     families)
+cors <- tibble(var = names(x_eda), r = cor(x_eda, model_df$y_spend_pc)[, 1]) %>%
+  mutate(family = sub("_\\d{4}$", "", var),
+         year   = as.integer(sub(".*_", "", var)),
+         label  = factor(families[family], levels = families))
+ggplot(cors, aes(year, r, color = label)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2) +
+  scale_color_manual(values = fam_cols, name = NULL) +
+  scale_x_continuous(breaks = 2010:2017) +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(x = "Year measured", y = "Correlation with 2018 Spending Per Capita") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "right", panel.grid.minor = element_blank())
+```
+
+- Correlation with 2018 rises as the predictor year gets closer, with the biggest jump from 2016 to 2017
+
+## One State Drives the 2016–2017 Jump
+
+```{r fig.width = 8, fig.height = 3.3}
+traj <- model_df %>%
+  select(location_name, starts_with("spend_pc_"), spend_pc_2018 = y_spend_pc) %>%
+  pivot_longer(-location_name, names_to = "year", names_prefix = "spend_pc_",
+               values_to = "spend") %>%
+  mutate(year = as.integer(year))
+movers <- model_df %>% mutate(change = y_spend_pc - spend_pc_2017) %>%
+  slice_max(abs(change), n = 4) %>% pull(location_name)
+highlight <- traj %>% filter(location_name %in% movers) %>%
+  mutate(location_name = factor(location_name, levels = movers))
+ggplot(traj, aes(year, spend, group = location_name)) +
+  geom_line(color = "grey80", linewidth = 0.4) +
+  geom_line(data = highlight, aes(color = location_name), linewidth = 1) +
+  geom_text_repel(data = filter(highlight, year == 2018),
+                  aes(label = location_name, color = location_name),
+                  hjust = 0, nudge_x = 0.3, direction = "y", size = 3.8,
+                  segment.color = "grey60", show.legend = FALSE) +
+  scale_color_manual(values = unname(fam_cols[1:4]), name = NULL) +
+  scale_x_continuous(breaks = 2010:2018, expand = expansion(mult = c(0.02, 0.18))) +
+  labs(x = NULL, y = "Spending per capita ($)") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none", panel.grid.minor = element_blank())
+pa   <- model_df %>% filter(location_name == "Pennsylvania")
+nopa <- model_df %>% filter(location_name != "Pennsylvania")
+```
+
+- Pennsylvania fell from \$`r sprintf("%.2f", pa$spend_pc_2016)` (2016) to \$`r sprintf("%.2f", pa$spend_pc_2017)` (2017) per person, possibly a change in how the data were estimated
+- Without it, 2016's correlation with 2018 is `r sprintf("%.2f", cor(nopa$spend_pc_2016, nopa$y_spend_pc))` instead of `r sprintf("%.2f", cor(model_df$spend_pc_2016, model_df$y_spend_pc))`
+
+## Data Quirks, Baseline Comparison
+
+``` {r include=FALSE}
+# Creating a helper function for cross validation:
+# For LOOCV, K = n. For 10-fold, K= 10
+# "fit_fn" is the model used.
+# Returns CV error
+cv_rmse <- function(fit_fn, K) {
+  folds <- sample(rep(1:K, length.out = n)) 
+  pred  <- numeric(n)
+  for (k in 1:K) {
+    test_rows <- which(folds == k)
+    pred[test_rows] <- fit_fn(df[-test_rows, ], df[test_rows, ])
+  }
+  sqrt(mean((df$y_spend_pc - pred)^2))
+}
+
+# Another helper function.
+# A successful model should be better at predicting the spending value in 2018 than
+# 2017's value.
+
+fit_persist <- function(train, test) test$spend_pc_2017
+```
+
+The biggest issue with our data is that the per-capita spending value in the year prior to our target (2017) is *very highly correlated with the current value.* 
+
+A successful model should be able to predict pc spending in 2018 better than the previous year's value.
+
+Importantly, **no model sees the value of 2018's spending,** or any further year. This is common in forecasting; a model shouldn't see both the previous and future values of a target variable.   
+
+## MLR Baseline:
+
+``` {r include=TRUE}
+# MLR, LASSO, Ridge, Random trees/boosting, GAM?
+# Backwards stepwise subset selection?
+
+dat <- read.csv("model_df.csv")
+# Keep only the response and the 48 predictors (drop state name and fips)
+df <- dat[, !(names(dat) %in% c("location_name", "fips"))]
+n  <- nrow(df)
+# Names of all predictors:
+predictors <- setdiff(names(df), "y_spend_pc")
+```
+
+``` {r include=TRUE, echo=FALSE}
+# MLR specification.
+# Ideally use a small amount of predictors, since having n rougly equal to p is bad here
+
+# "grepl" returns a logical vector, similar to a boolean mask in python data wrangling
+recent <- predictors[grepl("_2017$", predictors)]
+# creates a string of the formula used here, being "y_spend_pc ~ recent1 + recent2, etc.
+mlr_fit <- function(train, test) {
+  predict(lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = train), newdata = test)
+}
+mlr <- lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = df)
+mlr_coef <- summary(mlr)$coefficients
+fmt <- function(v) formatC(v, digits = 3, format = "fg")
+kable(data.frame(Estimate = fmt(mlr_coef[, 1]), `Std. error` = fmt(mlr_coef[, 2]),
+                 `p-value` = ifelse(mlr_coef[, 4] < 0.001, "< 0.001", sprintf("%.3f", mlr_coef[, 4])),
+                 check.names = FALSE),
+      format = "html", table.attr = 'class="tight"', align = "rrr",
+      caption = sprintf("MLR on the 2017 predictors (R-squared = %.3f, adjusted %.3f).",
+                        summary(mlr)$r.squared, summary(mlr)$adj.r.squared))
+```
+
+
+## Backwards Subset Selection (BIC) {.smaller}
+
+We figured initially that Backwards Stepwise Selection would identify spending per capita in 2017 as being an important predictor, with a handful of other representative years of independent variables in the best subset.
+``` {r include=TRUE, echo=FALSE}
+# Backwards selection (results)
+bw_full <- suppressWarnings(
+  regsubsets(y_spend_pc ~ ., data = df, nvmax = 20,
+             method = "backward", really.big = TRUE))
+best_size <- which.min(summary(bw_full)$bic)
+selected  <- names(coef(bw_full, best_size))[-1]
+sel_years <- table(factor(sub(".*_(\\d{4})$", "\\1", selected), levels = 2010:2017))
+```
+
+``` {r include=TRUE, echo=FALSE}
+# Backwards subset selection
+# start with every predictor, remove one at a time.
+# Each time, choose model with lowest BIC
+fit_backward <- function(train, test) {
+  bw <- suppressWarnings(
+    regsubsets(y_spend_pc ~ ., data = train, nvmax = 20,
+               method = "backward", really.big = TRUE))
+  best <- which.min(summary(bw)$bic)
+  vars <- names(coef(bw, best))[-1]
+  f <- as.formula(paste("y_spend_pc ~", paste(vars, collapse = " + ")))
+  predict(lm(f, data = train), newdata = test)
+}
+```
+Backward selection kept `r length(selected)` predictors: `r paste(selected, collapse = ", ")`.
+Why might that have happened?
+
+- Earlier years look slightly more distinct; they correlate slightly less tightly with the very latest years while still having the trend information of later years. Once the subset contains pc spending lags, newer years become redundant.  
+- Noise. Collinearity and economically similar predictors contribute to noisy OLS fits.
+
+``` {r include=TRUE,echo=FALSE}
+# Tree specification
+fit_tree <- function(train, test) {
+  tr <- rpart(y_spend_pc ~ ., data = train, method = "anova",
+              control = rpart.control(minsplit = 8, minbucket = 3, cp = 0))
+  best_cp <- tr$cptable[which.min(tr$cptable[, "xerror"]), "CP"]
+  predict(prune(tr, cp = best_cp), newdata = test)
+}
+```
+
+``` {r include=TRUE, echo=FALSE}
+# Polynomial specifications for degree 2 and 3.
+fit_poly2 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 2), data = train), newdata = test)
+}
+fit_poly3 <- function(train, test) {
+  predict(lm(y_spend_pc ~ poly(spend_pc_2017, 3), data = train), newdata = test)
+}
+```
+
+## Ridge Regression
+``` {r include=TRUE, echo=FALSE}
+# Ridge and LASSO specifications
+# For ridge (alpha = 0), glmnet's default penalty sequence stops at a fairly large
+# penalty, which shrinks every fit toward the mean. A wider grid fixes that.
+ridge_grid <- 10^seq(3, -4, length.out = 120)
+fit_glmnet <- function(train, test, alpha) {
+  x_tr <- as.matrix(train[, predictors])
+  x_te <- as.matrix(test[, predictors])
+  lam  <- if (alpha == 0) ridge_grid else NULL
+  cv   <- cv.glmnet(x_tr, train$y_spend_pc, alpha = alpha, nfolds = 10, lambda = lam)
+  as.numeric(predict(cv, x_te, s = "lambda.min"))
+}
+fit_ridge <- function(train, test) fit_glmnet(train, test, alpha = 0)
+fit_lasso <- function(train, test) fit_glmnet(train, test, alpha = 1)
+
+x_all <- as.matrix(df[, predictors])
+set.seed(445)
+cv_ridge <- cv.glmnet(x_all, df$y_spend_pc, alpha = 0, nfolds = 10, lambda = ridge_grid)
+ridge_coef <- coef(cv_ridge, s = "lambda.min")[, 1]
+ridge_pc <- ridge_coef[grepl("^spend_pc_", names(ridge_coef))]
+kable(t(round(setNames(ridge_pc, sub("spend_pc_", "", names(ridge_pc))), 3)),
+      caption = "Ridge coefficients on spending per capita, by year.")
+```
+
+This aligns with what we expected: Ridge identifies 2017 pc spending as the most important predictor, with nearly everything else being set low.  
+
+Remaining larger coefficients could come from noise related to small sample size or small differences/offsets among each year.  
+
+
+## LASSO
+
+``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
+x_all <- as.matrix(df[, predictors])
+set.seed(445)
+cv_lasso <- cv.glmnet(x_all, df$y_spend_pc, alpha = 1, nfolds = 10)
+
+coefs <- coef(cv_lasso, s = "lambda.min")
+```   
+
+``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
+kept <- coefs[coefs[, 1] != 0, 1]
+kable(data.frame(Coefficient = formatC(kept, digits = 3, format = "fg")),
+      format = "html", table.attr = 'class="tight"', align = "r",
+      caption = "Predictors LASSO keeps at the best lambda.")
+```  
+
+
+## Comparing Cross-validations
+
+Ridge, LASSO and the tree tune themselves on random splits, so all their errors are averaged over 10 runs. LOOCV and 10-fold CV agree for every model except the tree:
+```{r include=TRUE, echo=FALSE}
+# Specifications for displaying results
+models <- list(
+  "2017 value persistence" = fit_persist,
+  "MLR (2017)"  = mlr_fit,
+  "Ridge" = fit_ridge,
+  "LASSO" = fit_lasso,
+  "Backward (BIC)" = fit_backward,
+  "Tree" = fit_tree,
+  "Poly deg 2" = fit_poly2,
+  "Poly deg 3" = fit_poly3
+)
+results <- data.frame(model = names(models), LOOCV = NA, KFold10 = NA)
+# Ridge, LASSO and the tree pick their tuning with random splits, so one LOOCV run
+# can be thrown off by a single unlucky draw; average those over 10 runs.
+tuned <- c("Ridge", "LASSO", "Tree")
+reps  <- function(model) if (model %in% tuned) 10 else 1
+set.seed(445)
+for (i in seq_along(models)) {
+  results$LOOCV[i] <- mean(replicate(reps(names(models)[i]), cv_rmse(models[[i]], K = n)))
+  # 10-fold depends on the random split, so average over 10 different splits
+  results$KFold10[i] <- mean(replicate(10, cv_rmse(models[[i]], K = 10)))
+}
+
+results$LOOCV   <- round(results$LOOCV, 3)
+results$KFold10 <- round(results$KFold10, 3)
+kable(results[order(results$LOOCV), ], row.names = FALSE, format = "html",
+      table.attr = 'class="tight"',
+      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"))
+```   
+
+## Differences in Cross-Validations {.smaller}
+
+This could come from:
+
+- High variance in regression tree models. Especially since a tree fit to our data relies almost entirely on the value of spending per capita in 2017 as a predictor, small differences in the training data can change the fit of a tree.  
+- LOOCV might be slightly better than K-fold for our two models with better predictive accuracy because of the details mentioned before about a deterministic CV error and the fact that LOOCV sees more data (which is valuable here since n is low).  
+- Models that have worse predictive power than the value of per capita spending in 2017 are where LOOCV and K-fold agree the most, which makes sense since CV under different schemes might pick a different lambda. Under regression, the scheme is always the same.
+
+
+## Do the Results Hold Up?
+
+- **2019 test:** train each model on 2018, then predict 2019, a year no model has seen.
+
+- **Without Pennsylvania:** We would expect a portion of the variance in our strongest predictor previously to be lost. Do Ridge and LASSO still beat the persistence baseline, or was that edge driven by a single outlier?
+
+- Removing Pennsylvania and rerunning the analysis removed a high-leverage point with a large residual previously used to calculate RMSE.  
+- Regularization helped most by reducing large errors on high residuals within individual states rather than beating persistence across typical states.
+
+```{r sensitivity, cache=TRUE}
+# Rebuild the state-year data for any target year, with the same filters as
+# Cleaning.R. Years are relabelled so the most recent year is always "2017",
+# which lets the 2019 data go straight into the model functions above.
+cols <- c("year_id", "location_name", "payer", "toc", "acause", "age_name",
+          "sex_name", "spend_per_capita_mean", "spend_per_bene_mean",
+          "spend_per_vol_mean", "vol_per_capita_mean", "vol_per_bene_mean")
+med <- map_dfr(c("T8.CSV", "T9.CSV", "T10.CSV"),
+               ~ read_csv(.x, col_select = all_of(cols), show_col_types = FALSE)) %>%
+  filter(age_name == "Age/sex-standardized", payer == "mdcd", toc == "AM",
+         acause == "_enteric_all", sex_name == "Both") %>%
+  transmute(year_id, location_name, spend_pc = spend_per_capita_mean,
+            spend_bene = spend_per_bene_mean, spend_vol = spend_per_vol_mean,
+            vol_pc = vol_per_capita_mean, vol_bene = vol_per_bene_mean)
+allp <- read_csv("T4.CSV", show_col_types = FALSE) %>%
+  filter(age_name == "Age/sex-standardized", payer == "All payers",
+         toc == "All toc", acause == "all", sex_name == "Both") %>%
+  transmute(year_id, location_name, allpayer_pc = spend_per_capita_mean)
+state_years <- inner_join(med, allp, by = c("year_id", "location_name")) %>%
+  filter(location_name != "United States")
+
+as_model_df <- function(target) {
+  y <- state_years %>% filter(year_id == target) %>%
+    select(location_name, y_spend_pc = spend_pc)
+  x <- state_years %>%
+    filter(year_id < target, year_id >= target - 8) %>%
+    mutate(year_id = year_id - (target - 2018)) %>%
+    pivot_wider(id_cols = location_name, names_from = year_id,
+                values_from = c(spend_pc, spend_bene, spend_vol, vol_pc,
+                                vol_bene, allpayer_pc),
+                names_glue = "{.value}_{year_id}")
+  inner_join(y, x, by = "location_name") %>% arrange(location_name)
+}
+# Sanity check: the rebuilt 2018 data must match model_df.csv.
+chk <- inner_join(as_model_df(2018), dat, by = "location_name")
+stopifnot(nrow(chk) == 51, isTRUE(all.equal(chk$y_spend_pc.x, chk$y_spend_pc.y)),
+          isTRUE(all.equal(chk$spend_pc_2017.x, chk$spend_pc_2017.y)))
+
+y19     <- as_model_df(2019)
+d19     <- y19 %>% select(-location_name)
+d19_pa  <- y19 %>% filter(location_name != "Pennsylvania") %>% select(-location_name)
+pa_i    <- which(dat$location_name == "Pennsylvania")
+df_nopa <- df[-pa_i, ]
+
+loo_on  <- function(d, fit) {
+  p <- sapply(seq_len(nrow(d)), function(i) fit(d[-i, ], d[i, , drop = FALSE]))
+  sqrt(mean((d$y_spend_pc - p)^2))
+}
+rmse_on <- function(test, pred) sqrt(mean((test$y_spend_pc - pred)^2))
+fits <- c(list("Guess the average" = function(tr, te) rep(mean(tr$y_spend_pc), nrow(te))),
+          models)
+
+set.seed(445)
+sens <- tibble(
+  Model          = names(fits),
+  `LOOCV, all`   = c(loo_on(df, fits[[1]]),
+                     results$LOOCV[match(names(models), results$model)]),
+  `LOOCV, no PA` = map2_dbl(fits, names(fits), function(f, nm) mean(replicate(reps(nm), loo_on(df_nopa, f)))),
+  `2019, all`    = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19, f(df, d19))))),
+  `2019, no PA`  = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19_pa, f(df_nopa, d19_pa)))))
+) %>% arrange(`LOOCV, all`)
+
+set.seed(445)
+pa_lasso <- fit_lasso(df[-pa_i, ], df[pa_i, , drop = FALSE])
+```
+
+## Prediction Error Under Each Check
+
+```{r}
+kable(sens, format = "html", digits = 3, table.attr = 'class="tight"',
+      col.names = c("Model", "LOOCV (2018)", "LOOCV, no PA", "2019", "2019, no PA"),
+      caption = "Dollars per person; lower is better")
+g <- function(model, col) sens[[col]][sens$Model == model]
+persist <- "2017 value persistence"
+```
+
+## Conclusion
+
+- **Spending is highly persistent:** carrying 2017's value forward misses by \$`r sprintf("%.2f", g(persist, "LOOCV, all"))` per person, vs. \$`r sprintf("%.2f", g("Guess the average", "LOOCV, all"))` for guessing the average
+- **LASSO is best, but only slightly:** `r sprintf("%.0f", 100 * (1 - g("LASSO", "LOOCV, all") / g(persist, "LOOCV, all")))`% better than last year's value in cross-validation, `r sprintf("%.0f", 100 * (1 - g("LASSO", "2019, all") / g(persist, "2019, all")))`% better on 2019
+- **Utilization matters more than price:** services per person (r = `r sprintf("%.2f", r17$r[r17$family == "vol_pc"])`) vs. price per service (r = `r sprintf("%.2f", r17$r[r17$family == "spend_vol"])`), but our data can't say whether that comes from supply or demand
+
+## LASSO's Edge Is Fragile
+
+- **Without Pennsylvania**, last year's value beats every model in cross-validation (\$`r sprintf("%.3f", g(persist, "LOOCV, no PA"))` vs. \$`r sprintf("%.3f", g("LASSO", "LOOCV, no PA"))` for LASSO)
+- **For Pennsylvania**, LASSO predicted \$`r sprintf("%.2f", pa_lasso)` (actual \$`r sprintf("%.2f", dat$y_spend_pc[pa_i])`); last year's value said \$`r sprintf("%.2f", dat$spend_pc_2017[pa_i])`, so **LASSO's lead came from this one state**
+- **On 2019 without Pennsylvania**, a simple curve using only last year's spending does almost as well as LASSO
+- The gain comes from using last year's value better, not from the other 47 predictors
+
+## Limitations
+
+- Narrow response: Broad all-payer predictors align poorly with specializations like Medicaid outpatient care for enteric infections.
+- Only 51 states. Low sample size increases variance and model sensitivity to differences in individual states. 
+- IHME values are modeled estimates with uncertainty intervals. Allows for more potential noise.
+- Pennsylvania's 2017 drop may reflect a change in how the data were estimated
+
+## References
+
+Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"

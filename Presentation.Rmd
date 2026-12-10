@@ -5,6 +5,7 @@ output:
 author: Alison Podgorski, Stuart Motes, Vincent Ma, Emmy Krastev
 ---
 
+
 ```{r include=FALSE}
 library(tidyverse)
 library(tidymodels)
@@ -22,7 +23,8 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
 ```
 
 ```{r include=FALSE }
-df <- read.csv("model_df.csv")
+model_df <- read.csv("model_df.csv")
+df <- model_df
 ```
 
 
@@ -46,9 +48,188 @@ df <- read.csv("model_df.csv")
   
 - **Demand** determines distribution, **Supply** determines amount of service provided
 
-# Exploratory Data Analysis
 
-## Data Wrangling Decisions
+## Exploratory Data Analysis
+
+We are using the a data set from the Institute for Health Metrics and Evaluation (IHME) that tracks United States Healthcare Spending by Condition from 2010 to 2019 across the 50 states and the District of Columbia.  
+
+
+- The data set has 51 rows, one for each state and Washington D.C
+
+
+- The data set has 51 columns: the state name, its FIPS code, the response and the 48 predictors. 
+
+
+- No values are missing.  
+
+
+## Distribution of Healthcare Spending
+
+```{r fig.width = 8, fig.height = 4.2}
+# Response distribution and extremes
+ggplot(model_df, aes(y_spend_pc)) +
+  geom_histogram(bins = 15, fill = "red", color = "white") +
+  labs(x = "Medicaid spending per capita in 2018", y = "States")
+
+```
+
+
+## Spending Overtime
+
+```{r fig.width = 8, fig.height = 4.2}
+p17 <- ggplot(model_df, aes(spend_pc_2017, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
+                              1.5 * sd(y_spend_pc - spend_pc_2017)),
+            vjust = -0.7, size = 2.5) +
+  labs(x = "2017 spending per capita", y = "2018 spending per capita",
+       title = sprintf("2017 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2017, model_df$y_spend_pc)))
+p14 <- ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
+  geom_abline() +
+  geom_point() +
+  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
+                              1.5 * sd(y_spend_pc - spend_pc_2014)),
+            vjust = -0.7, size = 2.5) +
+  labs(x = "2014 spending per capita", y = NULL,
+       title = sprintf("2014 vs 2018 (r = %.2f)",
+                       cor(model_df$spend_pc_2014, model_df$y_spend_pc)))
+(p17 | p14) & theme(plot.title = element_text(size = 10))
+```
+
+## Correlation and Multicollinearity
+
+```{r}
+x <- model_df %>% select(-location_name, -fips, -y_spend_pc)
+cor. <- cor(x)
+kable(data.frame(States = nrow(x), Predictors = ncol(x),
+                 `Matrix rank` = qr(as.matrix(x))$rank,
+                 `Pairs with r > 0.95` = sum(abs(cor.[upper.tri(cor.)]) > 0.95),
+                 check.names = FALSE),
+      caption = "Collinearity among the predictors.")
+
+```
+
+
+## Spending Across States
+
+
+```{r fig.width = 8, fig.height = 4.2}
+healthcare_all_maps <- readRDS("healthcare_all_maps.rds")
+ggplot(healthcare_all_maps) +
+  geom_sf(aes(fill = spend_pc), color = "white", linewidth = 0.1) +
+  scale_fill_viridis_c(
+    option = "turbo",
+    trans = "sqrt",
+    name = "All-payer spending per capita",
+    labels = dollar,
+    guide = guide_colorbar(barwidth = 12, barheight = 0.5)
+  ) +
+  coord_sf(crs = 5070, datum = NA, expand = FALSE) +
+  facet_wrap(~year_id, ncol = 5) +
+  theme_void(base_size = 8) +
+  theme(
+    strip.text = element_text(face = "bold"),
+    legend.position = "bottom",
+    panel.spacing = unit(0.2, "cm")
+  )
+```
+
+
+
+
+
+## Which Predictors Track 2018 Spending?
+
+```{r fig.width = 8, fig.height = 4.2}
+# Other 2017 predictors against 2018 spending.
+model_df <- read.csv("model_df.csv")
+x_eda <- model_df %>% select(-location_name, -fips, -y_spend_pc)
+pred_names <- c(spend_bene  = "Spending per beneficiary",
+                spend_vol   = "Spending per service (price)",
+                vol_pc      = "Services per capita",
+                vol_bene    = "Services per beneficiary",
+                allpayer_pc = "All-payer spending per capita")
+long17 <- model_df %>%
+  select(y_spend_pc, paste0(names(pred_names), "_2017")) %>%
+  pivot_longer(-y_spend_pc, names_to = "var", values_to = "x") %>%
+  mutate(family = sub("_2017$", "", var)) %>%
+  group_by(family) %>%
+  mutate(panel = sprintf("%s (r = %.2f)", pred_names[family], cor(x, y_spend_pc))) %>%
+  ungroup()
+r17 <- long17 %>% distinct(family, panel) %>%
+  mutate(r = as.numeric(sub(".*r = ([-0-9.]+)\\)", "\\1", panel))) %>%
+  arrange(-r)
+long17$panel <- factor(long17$panel, levels = r17$panel)
+
+ggplot(long17, aes(x, y_spend_pc)) +
+  geom_point(size = 1.5, color = "#257de0", alpha = 0.8) +
+  geom_smooth(method = "lm", se = FALSE, color = "grey30", linewidth = 0.6) +
+  facet_wrap(~panel, scales = "free_x", ncol = 3,
+             labeller = label_wrap_gen(width = 26)) +
+  scale_x_continuous(labels = label_comma()) +
+  labs(x = "2017 value of the predictor", y = "2018 spending per capita ($)") +
+  theme_minimal(base_size = 12) +
+  theme(strip.text = element_text(face = "bold", hjust = 0),
+        panel.grid.minor = element_blank())
+```
+
+- Services per person (r = `r sprintf("%.2f", r17$r[r17$family == "vol_pc"])`) track spending far more closely than price per service (r = `r sprintf("%.2f", r17$r[r17$family == "spend_vol"])`)
+
+## Recent Years Predict Best
+
+```{r fig.width = 8, fig.height = 3.8}
+families <- c(spend_pc = "Spending per capita", pred_names)
+fam_cols <- setNames(c("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"),
+                     families)
+cors <- tibble(var = names(x_eda), r = cor(x_eda, model_df$y_spend_pc)[, 1]) %>%
+  mutate(family = sub("_\\d{4}$", "", var),
+         year   = as.integer(sub(".*_", "", var)),
+         label  = factor(families[family], levels = families))
+ggplot(cors, aes(year, r, color = label)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2) +
+  scale_color_manual(values = fam_cols, name = NULL) +
+  scale_x_continuous(breaks = 2010:2017) +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(x = "Year the predictor was measured", y = "Correlation with 2018") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "right", panel.grid.minor = element_blank())
+```
+
+- Correlation with 2018 rises as the predictor year gets closer, with the biggest jump from 2016 to 2017
+
+## One State Drives the 2016–2017 Jump
+
+```{r fig.width = 8, fig.height = 3.3}
+traj <- model_df %>%
+  select(location_name, starts_with("spend_pc_"), spend_pc_2018 = y_spend_pc) %>%
+  pivot_longer(-location_name, names_to = "year", names_prefix = "spend_pc_",
+               values_to = "spend") %>%
+  mutate(year = as.integer(year))
+movers <- model_df %>% mutate(change = y_spend_pc - spend_pc_2017) %>%
+  slice_max(abs(change), n = 4) %>% pull(location_name)
+highlight <- traj %>% filter(location_name %in% movers) %>%
+  mutate(location_name = factor(location_name, levels = movers))
+ggplot(traj, aes(year, spend, group = location_name)) +
+  geom_line(color = "grey80", linewidth = 0.4) +
+  geom_line(data = highlight, aes(color = location_name), linewidth = 1) +
+  geom_text_repel(data = filter(highlight, year == 2018),
+                  aes(label = location_name, color = location_name),
+                  hjust = 0, nudge_x = 0.3, direction = "y", size = 3.8,
+                  segment.color = "grey60", show.legend = FALSE) +
+  scale_color_manual(values = unname(fam_cols[1:4]), name = NULL) +
+  scale_x_continuous(breaks = 2010:2018, expand = expansion(mult = c(0.02, 0.18))) +
+  labs(x = NULL, y = "Spending per capita ($)") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none", panel.grid.minor = element_blank())
+pa   <- model_df %>% filter(location_name == "Pennsylvania")
+nopa <- model_df %>% filter(location_name != "Pennsylvania")
+```
+
+- Pennsylvania fell from \$`r sprintf("%.2f", pa$spend_pc_2016)` (2016) to \$`r sprintf("%.2f", pa$spend_pc_2017)` (2017) per person, possibly a change in how the data were estimated
+- Without it, 2016's correlation with 2018 is `r sprintf("%.2f", cor(nopa$spend_pc_2016, nopa$y_spend_pc))` instead of `r sprintf("%.2f", cor(model_df$spend_pc_2016, model_df$y_spend_pc))`
 
 
 # Analysis
@@ -219,15 +400,14 @@ text(tree_pruned, use.n = TRUE, cex = 0.7)
 
 ## Comparing Cross-validations
 
-
 Previously, when running this analysis on the data at the county level, we had seen differences in LOOCV and K-fold CV which could come from the following:  
 - Covariance among counties: Counties in the same state or region could have similar policy, markets, and distributions of payer type. A random split might put near duplicates into training and not test well, or near duplicates divided perfectly among train/test, which does test well.  
 - More data: n is small here, using more data is better, and LOOCV is deterministic as opposed to dependent on random sample.  
 - Outliers/Variance: Counties differ massively in size. Random splits don't address one or two counties having a large influcence on the data as a whole.  
 
---- 
-When recreating this comparison at the state level, both methods are roughly equal:
+---  
 
+When recreating this comparison at the state level, both methods are roughly equal in every model but the regression tree:
 ```{r include=TRUE, echo=FALSE}
 # Specifications for displaying results
 models <- list(
@@ -250,8 +430,122 @@ for (i in seq_along(models)) {
 results$LOOCV   <- round(results$LOOCV, 3)
 results$KFold10 <- round(results$KFold10, 3)
 kable(results[order(results$LOOCV), ], row.names = FALSE,
-      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"),
-      caption = "Cross-validated prediction error (dollars per person).")
+      col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"))
+```   
+
+## Differences in Cross-Validations    
+
+This could come from:  
+- High variance in regression tree models. Especially since a tree fit to our data relies almost entirely on the value of spending per capita in 2017 as a predictor, small differences in the training data can change the fit of a tree.
+- LOOCV might be slightly better than K-fold for our two models with better predictive accuracy because of the details mentioned before about a deterministic CV error and the fact that LOOCV sees more data (which is valuable here since n is low).  
+- Models that have worse predictive power than the value of per capita spending in 2017 are where LOOCV and K-fold agree the most, which makes sense since CV under different schemes might pick a different lambda. Under regression, the scheme is always the same.
+
+
+## Do the Results Hold Up?
+
+- **2019 test:** train on 2018, predict 2019 (a year no model has seen)
+- **Without Pennsylvania:** rerun every model without the state whose spending halved in 2017
+
+```{r sensitivity, cache=TRUE}
+# Rebuild the state-year data for any target year, with the same filters as
+# Cleaning.R. Years are relabelled so the most recent year is always "2017",
+# which lets the 2019 data go straight into the model functions above.
+cols <- c("year_id", "location_name", "payer", "toc", "acause", "age_name",
+          "sex_name", "spend_per_capita_mean", "spend_per_bene_mean",
+          "spend_per_vol_mean", "vol_per_capita_mean", "vol_per_bene_mean")
+med <- map_dfr(c("T8.CSV", "T9.CSV", "T10.CSV"),
+               ~ read_csv(.x, col_select = all_of(cols), show_col_types = FALSE)) %>%
+  filter(age_name == "Age/sex-standardized", payer == "mdcd", toc == "AM",
+         acause == "_enteric_all", sex_name == "Both") %>%
+  transmute(year_id, location_name, spend_pc = spend_per_capita_mean,
+            spend_bene = spend_per_bene_mean, spend_vol = spend_per_vol_mean,
+            vol_pc = vol_per_capita_mean, vol_bene = vol_per_bene_mean)
+allp <- read_csv("T4.CSV", show_col_types = FALSE) %>%
+  filter(age_name == "Age/sex-standardized", payer == "All payers",
+         toc == "All toc", acause == "all", sex_name == "Both") %>%
+  transmute(year_id, location_name, allpayer_pc = spend_per_capita_mean)
+state_years <- inner_join(med, allp, by = c("year_id", "location_name")) %>%
+  filter(location_name != "United States")
+
+as_model_df <- function(target) {
+  y <- state_years %>% filter(year_id == target) %>%
+    select(location_name, y_spend_pc = spend_pc)
+  x <- state_years %>%
+    filter(year_id < target, year_id >= target - 8) %>%
+    mutate(year_id = year_id - (target - 2018)) %>%
+    pivot_wider(id_cols = location_name, names_from = year_id,
+                values_from = c(spend_pc, spend_bene, spend_vol, vol_pc,
+                                vol_bene, allpayer_pc),
+                names_glue = "{.value}_{year_id}")
+  inner_join(y, x, by = "location_name") %>% arrange(location_name)
+}
+# Sanity check: the rebuilt 2018 data must match model_df.csv.
+chk <- inner_join(as_model_df(2018), dat, by = "location_name")
+stopifnot(nrow(chk) == 51, isTRUE(all.equal(chk$y_spend_pc.x, chk$y_spend_pc.y)),
+          isTRUE(all.equal(chk$spend_pc_2017.x, chk$spend_pc_2017.y)))
+
+y19     <- as_model_df(2019)
+d19     <- y19 %>% select(-location_name)
+d19_pa  <- y19 %>% filter(location_name != "Pennsylvania") %>% select(-location_name)
+pa_i    <- which(dat$location_name == "Pennsylvania")
+df_nopa <- df[-pa_i, ]
+
+loo_on  <- function(d, fit) {
+  p <- sapply(seq_len(nrow(d)), function(i) fit(d[-i, ], d[i, , drop = FALSE]))
+  sqrt(mean((d$y_spend_pc - p)^2))
+}
+rmse_on <- function(test, pred) sqrt(mean((test$y_spend_pc - pred)^2))
+fits <- c(list("Guess the average" = function(tr, te) rep(mean(tr$y_spend_pc), nrow(te))),
+          models)
+
+set.seed(445)
+sens <- tibble(
+  Model          = names(fits),
+  `LOOCV, all`   = c(loo_on(df, fits[[1]]),
+                     results$LOOCV[match(names(models), results$model)]),
+  `LOOCV, no PA` = map_dbl(fits, ~ loo_on(df_nopa, .x)),
+  `2019, all`    = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19, f(df, d19))))),
+  `2019, no PA`  = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19_pa, f(df_nopa, d19_pa)))))
+) %>% arrange(`LOOCV, all`)
+
+set.seed(445)
+pa_lasso <- fit_lasso(df[-pa_i, ], df[pa_i, , drop = FALSE])
 ```
 
-# Conclusion
+## Prediction Error Under Each Check
+
+<style>
+table.tight th, table.tight td { padding: 5px 12px !important; font-size: 17px; }
+</style>
+
+```{r}
+kable(sens, format = "html", digits = 3, table.attr = 'class="tight"',
+      col.names = c("Model", "LOOCV (2018)", "LOOCV, no PA", "2019", "2019, no PA"),
+      caption = "Dollars per person; lower is better")
+g <- function(model, col) sens[[col]][sens$Model == model]
+persist <- "2017 value persistence"
+```
+
+## Conclusion
+
+- **Spending is highly persistent:** carrying 2017's value forward misses by \$`r sprintf("%.2f", g(persist, "LOOCV, all"))` per person, vs. \$`r sprintf("%.2f", g("Guess the average", "LOOCV, all"))` for guessing the average
+- **LASSO is best, but only slightly:** `r sprintf("%.0f", 100 * (1 - g("LASSO", "LOOCV, all") / g(persist, "LOOCV, all")))`% better than last year's value in cross-validation, `r sprintf("%.0f", 100 * (1 - g("LASSO", "2019, all") / g(persist, "2019, all")))`% better on 2019
+- **Utilization matters more than price:** services per person (r = `r sprintf("%.2f", r17$r[r17$family == "vol_pc"])`) vs. price per service (r = `r sprintf("%.2f", r17$r[r17$family == "spend_vol"])`), but our data can't say whether that comes from supply or demand
+
+## LASSO's Edge Is Fragile
+
+- **Without Pennsylvania**, last year's value beats every model in cross-validation (\$`r sprintf("%.3f", g(persist, "LOOCV, no PA"))` vs. \$`r sprintf("%.3f", g("LASSO", "LOOCV, no PA"))` for LASSO)
+- **For Pennsylvania**, LASSO predicted \$`r sprintf("%.2f", pa_lasso)` (actual \$`r sprintf("%.2f", dat$y_spend_pc[pa_i])`); last year's value said \$`r sprintf("%.2f", dat$spend_pc_2017[pa_i])`, so LASSO's lead came from this one state
+- **On 2019 without Pennsylvania**, a simple curve using only last year's spending does almost as well as LASSO
+- The gain comes from using last year's value better, not from the other 47 predictors
+
+## Limitations
+
+- Narrow response: Medicaid outpatient care for enteric infections, which all-payer spending barely predicts
+- Only 51 states
+- IHME values are modelled estimates with uncertainty intervals
+- Pennsylvania's 2017 drop may reflect a change in how the data were estimated
+
+## References
+
+Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"
