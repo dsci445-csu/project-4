@@ -457,22 +457,8 @@ reran everything without Pennsylvania, whose spending fell by more than half in 
 # Rebuild the state-year data for any target year, with the same filters as
 # Cleaning.R. Years are relabelled so the most recent year is always "2017",
 # which lets the 2019 data go straight into the model functions above.
-cols <- c("year_id", "location_name", "payer", "toc", "acause", "age_name",
-          "sex_name", "spend_per_capita_mean", "spend_per_bene_mean",
-          "spend_per_vol_mean", "vol_per_capita_mean", "vol_per_bene_mean")
-med <- map_dfr(c("T8.CSV", "T9.CSV", "T10.CSV"),
-               ~ read_csv(.x, col_select = all_of(cols), show_col_types = FALSE)) %>%
-  filter(age_name == "Age/sex-standardized", payer == "mdcd", toc == "AM",
-         acause == "_enteric_all", sex_name == "Both") %>%
-  transmute(year_id, location_name, spend_pc = spend_per_capita_mean,
-            spend_bene = spend_per_bene_mean, spend_vol = spend_per_vol_mean,
-            vol_pc = vol_per_capita_mean, vol_bene = vol_per_bene_mean)
-allp <- read_csv("T4.CSV", show_col_types = FALSE) %>%
-  filter(age_name == "Age/sex-standardized", payer == "All payers",
-         toc == "All toc", acause == "all", sex_name == "Both") %>%
-  transmute(year_id, location_name, allpayer_pc = spend_per_capita_mean)
-state_years <- inner_join(med, allp, by = c("year_id", "location_name")) %>%
-  filter(location_name != "United States")
+statey_url <- "https://github.com/dsci445-csu/project-4/raw/refs/heads/main/data/state_years.csv"
+state_years <- read.csv(statey_url)
 
 as_model_df <- function(target) {
   y <- state_years %>% filter(year_id == target) %>%

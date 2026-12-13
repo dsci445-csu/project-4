@@ -110,6 +110,24 @@ write_csv(model_df, "model_df.csv")
 # dim(model_df)
 # colSums(is.na(model_df))
 
+cols <- c("year_id", "location_name", "payer", "toc", "acause", "age_name",
+          "sex_name", "spend_per_capita_mean", "spend_per_bene_mean",
+          "spend_per_vol_mean", "vol_per_capita_mean", "vol_per_bene_mean")
+med <- map_dfr(c("T8.CSV", "T9.CSV", "T10.CSV"),
+               ~ read_csv(.x, col_select = all_of(cols), show_col_types = FALSE)) %>%
+  filter(age_name == "Age/sex-standardized", payer == "mdcd", toc == "AM",
+         acause == "_enteric_all", sex_name == "Both") %>%
+  transmute(year_id, location_name, spend_pc = spend_per_capita_mean,
+            spend_bene = spend_per_bene_mean, spend_vol = spend_per_vol_mean,
+            vol_pc = vol_per_capita_mean, vol_bene = vol_per_bene_mean)
+allp <- read_csv("T4.CSV", show_col_types = FALSE) %>%
+  filter(age_name == "Age/sex-standardized", payer == "All payers",
+         toc == "All toc", acause == "all", sex_name == "Both") %>%
+  transmute(year_id, location_name, allpayer_pc = spend_per_capita_mean)
+state_years <- inner_join(med, allp, by = c("year_id", "location_name")) %>%
+  filter(location_name != "United States")
+
+write_csv(state_years, "state_years.csv")
 
 # Approach that addresses lists as data being created by duplicate rows for
 # Separate types of care, payers, etc.
