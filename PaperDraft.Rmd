@@ -61,7 +61,8 @@ We first explore the data to understand the response, how spending changes over 
 ## Exploratory Data Analysis
 
 ```{r include=FALSE }
-model_df <- read.csv("model_df.csv")
+url <- "https://raw.githubusercontent.com/dsci445-csu/project-4/refs/heads/main/data/model_df.csv"
+model_df <- read.csv(url)
 healthcare_all_maps <- readRDS("healthcare_all_maps.rds")
 ```
   The modeling dataset has 51 rows, one for each state and Washington, D.C., and 51 columns: the state name, its FIPS code, the response and the 48 predictors. No values are missing.  

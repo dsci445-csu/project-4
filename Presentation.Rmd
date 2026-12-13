@@ -23,7 +23,8 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
 ```
 
 ```{r include=FALSE }
-model_df <- read.csv("model_df.csv")
+url <- "https://raw.githubusercontent.com/dsci445-csu/project-4/refs/heads/main/data/model_df.csv"
+model_df <- read.csv(url)
 df <- model_df
 ```
 
@@ -86,7 +87,6 @@ p14 <- ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
 
 ```{r fig.width = 8, fig.height = 4.2}
 # Other 2017 predictors against 2018 spending.
-model_df <- read.csv("model_df.csv")
 x_eda <- model_df %>% select(-location_name, -fips, -y_spend_pc)
 pred_names <- c(spend_bene  = "Spending per beneficiary",
                 spend_vol   = "Spending per service (price)",
@@ -209,7 +209,7 @@ Importantly, **no model sees the value of 2018's spending,** or any further year
 # MLR, LASSO, Ridge, Random trees/boosting, GAM?
 # Backwards stepwise subset selection?
 
-dat <- read.csv("model_df.csv")
+dat <- model_df
 # Keep only the response and the 48 predictors (drop state name and fips)
 df <- dat[, !(names(dat) %in% c("location_name", "fips"))]
 n  <- nrow(df)
