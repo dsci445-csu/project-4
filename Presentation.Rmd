@@ -485,3 +485,4 @@ persist <- "2017 value persistence"
 ## References
 
 Data Source: "Dieleman JL, Beauchamp M, Crosby S, et al. Tracking US health care spending by health condition and county. JAMA. 14 February 2025. doi: 10.1001/jama.2024.26790"
+
