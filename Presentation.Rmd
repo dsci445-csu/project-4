@@ -23,8 +23,7 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
 ```
 
 ```{r include=FALSE }
-url <- "https://raw.githubusercontent.com/dsci445-csu/project-4/refs/heads/main/data/model_df.csv"
-model_df <- read.csv(url)
+model_df <- read.csv("model_df.csv")
 df <- model_df
 ```
 
@@ -386,8 +385,7 @@ This could come from:
 # Rebuild the state-year data for any target year, with the same filters as
 # Cleaning.R. Years are relabelled so the most recent year is always "2017",
 # which lets the 2019 data go straight into the model functions above.
-statey_url <- "https://github.com/dsci445-csu/project-4/raw/refs/heads/main/data/state_years.csv"
-state_years <- read.csv(statey_url)
+state_years <- read.csv("state_years.csv")
 
 as_model_df <- function(target) {
   y <- state_years %>% filter(year_id == target) %>%
