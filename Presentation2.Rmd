@@ -27,6 +27,9 @@ model_df <- read.csv("model_df.csv")
 df <- model_df
 ```
 
+<style>
+table.tight th, table.tight td { padding: 5px 12px !important; font-size: 17px; }
+</style>
 
 ## Research Question
 - What factors contribute to changes in healthcare spending across years?
@@ -48,37 +51,40 @@ df <- model_df
 
 ## Exploratory Data Analysis
 
-We are using the a data set from the Institute for Health Metrics and Evaluation (IHME) that tracks United States Healthcare Spending by Condition from 2010 to 2019 across the 50 states and the District of Columbia. We pivoted the initial panel data into the following structure: 
+We are using a data set from the Institute for Health Metrics and Evaluation (IHME) that tracks United States Healthcare Spending by Condition from 2010 to 2019 across the 50 states and the District of Columbia. We pivoted the initial panel data into the following structure: 
 
 
-- 51 rows, one for each state and Washington D.C
+- 51 rows, one for each state and Washington D.C.
 
+- 51 columns: the state name, its FIPS code, the response and the 48 predictors, which cover 8 lagged values of various measurements of healthcare expenditure.
 
-- 51 columns: the state name, its FIPS code, the response and the 48 predictors, which cover 8 lagged values of various measurements of healthcare expenditure. 
+- **Response:** 2018 Medicaid spending per person on outpatient care for enteric infections, adjusted for age and sex
 
-## Spending Persistance:
+## Spending Persistence
 
-```{r fig.width = 8, fig.height = 4.2}
+```{r fig.width = 8, fig.height = 3.6}
 p17 <- ggplot(model_df, aes(spend_pc_2017, y_spend_pc, label = location_name)) +
   geom_abline() +
   geom_point() +
-  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
-                              1.5 * sd(y_spend_pc - spend_pc_2017)),
-            vjust = -0.7, size = 2.5) +
+  geom_text_repel(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2017) >
+                                    1.5 * sd(y_spend_pc - spend_pc_2017)),
+                  size = 3.5, min.segment.length = 0, seed = 1) +
   labs(x = "2017 spending per capita", y = "2018 spending per capita",
        title = sprintf("2017 vs 2018 (r = %.2f)",
                        cor(model_df$spend_pc_2017, model_df$y_spend_pc)))
 p14 <- ggplot(model_df, aes(spend_pc_2014, y_spend_pc, label = location_name)) +
   geom_abline() +
   geom_point() +
-  geom_text(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
-                              1.5 * sd(y_spend_pc - spend_pc_2014)),
-            vjust = -0.7, size = 2.5) +
+  geom_text_repel(data = ~ filter(.x, abs(y_spend_pc - spend_pc_2014) >
+                                    1.5 * sd(y_spend_pc - spend_pc_2014)),
+                  size = 3.5, min.segment.length = 0, seed = 1) +
   labs(x = "2014 spending per capita", y = NULL,
        title = sprintf("2014 vs 2018 (r = %.2f)",
                        cor(model_df$spend_pc_2014, model_df$y_spend_pc)))
-(p17 | p14) & theme(plot.title = element_text(size = 10))
+(p17 | p14) & theme_minimal(base_size = 12) &
+  theme(plot.title = element_text(size = 12), panel.grid.minor = element_blank())
 ```
+
 - The value of per capita spending in 2017 is very highly correlated with that of 2018, our forecast year.  
 - Correlation continues into later lags, but with more noise.
 
@@ -135,7 +141,7 @@ ggplot(cors, aes(year, r, color = label)) +
   scale_color_manual(values = fam_cols, name = NULL) +
   scale_x_continuous(breaks = 2010:2017) +
   scale_y_continuous(limits = c(0, 1)) +
-  labs(x = "Year Measures", y = "Correlation with 2018 Spending Per Capita") +
+  labs(x = "Year measured", y = "Correlation with 2018 Spending Per Capita") +
   theme_minimal(base_size = 12) +
   theme(legend.position = "right", panel.grid.minor = element_blank())
 ```
@@ -229,14 +235,18 @@ mlr_fit <- function(train, test) {
 }
 mlr <- lm(as.formula(paste("y_spend_pc ~", paste(recent, collapse = " + "))), data = df)
 mlr_coef <- summary(mlr)$coefficients
-kable(data.frame(Estimate = signif(mlr_coef[, 1], 3), `Std. error` = signif(mlr_coef[, 2], 3),
-                 `p-value` = signif(mlr_coef[, 4], 2), check.names = FALSE),
+fmt <- function(v) formatC(v, digits = 3, format = "fg")
+kable(data.frame(Estimate = fmt(mlr_coef[, 1]), `Std. error` = fmt(mlr_coef[, 2]),
+                 `p-value` = ifelse(mlr_coef[, 4] < 0.001, "< 0.001", sprintf("%.3f", mlr_coef[, 4])),
+                 check.names = FALSE),
+      format = "html", table.attr = 'class="tight"', align = "rrr",
       caption = sprintf("MLR on the 2017 predictors (R-squared = %.3f, adjusted %.3f).",
                         summary(mlr)$r.squared, summary(mlr)$adj.r.squared))
 ```
 
 
-## Backwards Subset Selection (BIC)
+## Backwards Subset Selection (BIC) {.smaller}
+
 We figured initially that Backwards Stepwise Selection would identify spending per capita in 2017 as being an important predictor, with a handful of other representative years of independent variables in the best subset.
 ``` {r include=TRUE, echo=FALSE}
 # Backwards selection (results)
@@ -263,7 +273,8 @@ fit_backward <- function(train, test) {
 }
 ```
 Backward selection kept `r length(selected)` predictors: `r paste(selected, collapse = ", ")`.
-Why might that have happened?  
+Why might that have happened?
+
 - Earlier years look slightly more distinct; they correlate slightly less tightly with the very latest years while still having the trend information of later years. Once the subset contains pc spending lags, newer years become redundant.  
 - Noise. Collinearity and economically similar predictors contribute to noisy OLS fits.
 
@@ -304,6 +315,7 @@ fit_ridge <- function(train, test) fit_glmnet(train, test, alpha = 0)
 fit_lasso <- function(train, test) fit_glmnet(train, test, alpha = 1)
 
 x_all <- as.matrix(df[, predictors])
+set.seed(445)
 cv_ridge <- cv.glmnet(x_all, df$y_spend_pc, alpha = 0, nfolds = 10, lambda = ridge_grid)
 ridge_coef <- coef(cv_ridge, s = "lambda.min")[, 1]
 ridge_pc <- ridge_coef[grepl("^spend_pc_", names(ridge_coef))]
@@ -313,13 +325,14 @@ kable(t(round(setNames(ridge_pc, sub("spend_pc_", "", names(ridge_pc))), 3)),
 
 This aligns with what we expected: Ridge identifies 2017 pc spending as the most important predictor, with nearly everything else being set low.  
 
-Remaining significant coefficients could come from noise related to small sample size or small differences/offsets among each year.  
+Remaining larger coefficients could come from noise related to small sample size or small differences/offsets among each year.  
 
 
 ## LASSO
 
 ``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
 x_all <- as.matrix(df[, predictors])
+set.seed(445)
 cv_lasso <- cv.glmnet(x_all, df$y_spend_pc, alpha = 1, nfolds = 10)
 
 coefs <- coef(cv_lasso, s = "lambda.min")
@@ -327,21 +340,15 @@ coefs <- coef(cv_lasso, s = "lambda.min")
 
 ``` {r include=TRUE, echo=FALSE, fig.height=3, fig.width=5}
 kept <- coefs[coefs[, 1] != 0, 1]
-kable(data.frame(Coefficient = signif(kept, 3)),
+kable(data.frame(Coefficient = formatC(kept, digits = 3, format = "fg")),
+      format = "html", table.attr = 'class="tight"', align = "r",
       caption = "Predictors LASSO keeps at the best lambda.")
 ```  
 
 
 ## Comparing Cross-validations
 
-Previously, when running this analysis on the data at the county level, we had seen differences in LOOCV and K-fold CV which could come from the following:  
-- Covariance among counties: Counties in the same state or region could have similar policy, markets, and distributions of payer type. A random split might put near duplicates into training and not test well, or near duplicates divided perfectly among train/test, which does test well.  
-- More data: n is small here, using more data is better, and LOOCV is deterministic as opposed to dependent on random sample.  
-- Outliers/Variance: Counties differ massively in size. Random splits don't address one or two counties having a large influcence on the data as a whole.  
-
----  
-
-When recreating this comparison at the state level, both methods are roughly equal in every model but the regression tree:
+Ridge, LASSO and the tree tune themselves on random splits, so all their errors are averaged over 10 runs. LOOCV and 10-fold CV agree for every model except the tree:
 ```{r include=TRUE, echo=FALSE}
 # Specifications for displaying results
 models <- list(
@@ -355,21 +362,28 @@ models <- list(
   "Poly deg 3" = fit_poly3
 )
 results <- data.frame(model = names(models), LOOCV = NA, KFold10 = NA)
+# Ridge, LASSO and the tree pick their tuning with random splits, so one LOOCV run
+# can be thrown off by a single unlucky draw; average those over 10 runs.
+tuned <- c("Ridge", "LASSO", "Tree")
+reps  <- function(model) if (model %in% tuned) 10 else 1
+set.seed(445)
 for (i in seq_along(models)) {
-  results$LOOCV[i] <- cv_rmse(models[[i]], K = n)
+  results$LOOCV[i] <- mean(replicate(reps(names(models)[i]), cv_rmse(models[[i]], K = n)))
   # 10-fold depends on the random split, so average over 10 different splits
   results$KFold10[i] <- mean(replicate(10, cv_rmse(models[[i]], K = 10)))
 }
 
 results$LOOCV   <- round(results$LOOCV, 3)
 results$KFold10 <- round(results$KFold10, 3)
-kable(results[order(results$LOOCV), ], row.names = FALSE,
+kable(results[order(results$LOOCV), ], row.names = FALSE, format = "html",
+      table.attr = 'class="tight"',
       col.names = c("Model", "LOOCV RMSE", "10-fold RMSE"))
 ```   
 
-## Differences in Cross-Validations    
+## Differences in Cross-Validations {.smaller}
 
-This could come from:  
+This could come from:
+
 - High variance in regression tree models. Especially since a tree fit to our data relies almost entirely on the value of spending per capita in 2017 as a predictor, small differences in the training data can change the fit of a tree.  
 - LOOCV might be slightly better than K-fold for our two models with better predictive accuracy because of the details mentioned before about a deterministic CV error and the fact that LOOCV sees more data (which is valuable here since n is low).  
 - Models that have worse predictive power than the value of per capita spending in 2017 are where LOOCV and K-fold agree the most, which makes sense since CV under different schemes might pick a different lambda. Under regression, the scheme is always the same.
@@ -377,7 +391,9 @@ This could come from:
 
 ## Do the Results Hold Up?
 
-- **Without Pennsylvania** We would expect a portion of the variance in our strongest predictor previously to be lost. Do Ridge and LASSO still beat the persistence baseline, or was that edge driven by a single outlier?
+- **2019 test:** train each model on 2018, then predict 2019, a year no model has seen.
+
+- **Without Pennsylvania:** We would expect a portion of the variance in our strongest predictor previously to be lost. Do Ridge and LASSO still beat the persistence baseline, or was that edge driven by a single outlier?
 
 - Removing Pennsylvania and rerunning the analysis removed a high-leverage point with a large residual previously used to calculate RMSE.  
 - Regularization helped most by reducing large errors on high residuals within individual states rather than beating persistence across typical states.
@@ -439,7 +455,7 @@ sens <- tibble(
   Model          = names(fits),
   `LOOCV, all`   = c(loo_on(df, fits[[1]]),
                      results$LOOCV[match(names(models), results$model)]),
-  `LOOCV, no PA` = map_dbl(fits, ~ loo_on(df_nopa, .x)),
+  `LOOCV, no PA` = map2_dbl(fits, names(fits), function(f, nm) mean(replicate(reps(nm), loo_on(df_nopa, f)))),
   `2019, all`    = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19, f(df, d19))))),
   `2019, no PA`  = map_dbl(fits, function(f) mean(replicate(10, rmse_on(d19_pa, f(df_nopa, d19_pa)))))
 ) %>% arrange(`LOOCV, all`)
@@ -449,10 +465,6 @@ pa_lasso <- fit_lasso(df[-pa_i, ], df[pa_i, , drop = FALSE])
 ```
 
 ## Prediction Error Under Each Check
-
-<style>
-table.tight th, table.tight td { padding: 5px 12px !important; font-size: 17px; }
-</style>
 
 ```{r}
 kable(sens, format = "html", digits = 3, table.attr = 'class="tight"',
@@ -472,13 +484,13 @@ persist <- "2017 value persistence"
 
 - **Without Pennsylvania**, last year's value beats every model in cross-validation (\$`r sprintf("%.3f", g(persist, "LOOCV, no PA"))` vs. \$`r sprintf("%.3f", g("LASSO", "LOOCV, no PA"))` for LASSO)
 - **For Pennsylvania**, LASSO predicted \$`r sprintf("%.2f", pa_lasso)` (actual \$`r sprintf("%.2f", dat$y_spend_pc[pa_i])`); last year's value said \$`r sprintf("%.2f", dat$spend_pc_2017[pa_i])`, so **LASSO's lead came from this one state**
-- **On 2019 without Pennsylvania**, a quadratic in last year's spending alone nearly matches LASSO
+- **On 2019 without Pennsylvania**, a simple curve using only last year's spending does almost as well as LASSO
 - The gain comes from using last year's value better, not from the other 47 predictors
 
 ## Limitations
 
 - Narrow response: Broad all-payer predictors align poorly with specializations like Medicaid outpatient care for enteric infections.
-- Only 51 states. Low sample size increases variance and model sensitivity do differences in individual states. 
+- Only 51 states. Low sample size increases variance and model sensitivity to differences in individual states. 
 - IHME values are modeled estimates with uncertainty intervals. Allows for more potential noise.
 - Pennsylvania's 2017 drop may reflect a change in how the data were estimated
 
