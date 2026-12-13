@@ -20,3 +20,6 @@ Package Dependencies:
 - scales (plot formatting)  
 - patchwork (plot formatting)  
 - ggrepel (plot formatting)  
+
+Random processes seed:  
+set.seed(445)
