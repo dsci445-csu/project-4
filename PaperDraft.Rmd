@@ -58,7 +58,7 @@ We first explore the data to understand the response, how spending changes over 
 
 ```{r include=FALSE }
 model_df <- read.csv("model_df.csv")
-healthcare_all_maps <- read.rds("healthcare_all_maps.rds")
+healthcare_all_maps <- readRDS("healthcare_all_maps.rds")
 ```
 
 ```{r fig.height = 2.7}
