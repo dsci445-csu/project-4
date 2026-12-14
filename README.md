@@ -32,4 +32,4 @@ by going to the files tab and clicking Aggregate Tables 1-5 and Aggregate Tables
 the downloaded file name should look like this: IHME_USA_HEALTH_CARE_SPENDING_CAUSE_COUNTY_2010_2019_TABLE_3_COUNTY_TOC_PAYER_2015_2019_Y2025M02D13
 The table names in the cleaning.R files match the table name listed in the original name
 3. Then put tables 5-10 into a folder and set as your directory following the instructions above
-4. Then you can run the cleaning.R file, which will download a copy of model_df.csv to your computer through the readr package
+4. Then you can run the cleaning.R file, which will download a copy of model_df.csv as well as state_years.csv to your computer through the readr package
